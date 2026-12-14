@@ -1,0 +1,309 @@
+#!/bin/bash
+# DrivaBot robot CLI, run ON the robot. On a Pi: installed at /usr/local/bin/drivabot by install.sh, refreshed by every
+# update. In Docker: the one of the current release (`$DRIVABOT_HOME/current/drivabot`).
+#   drivabot update [x.y.z] [--force]   install a release (default: its channel's latest), switch to it, roll back if it never connects
+#   drivabot install [x.y.z]            install and switch, nothing restarted (a Docker robot's first start)
+#   drivabot channel [prd|stg|dev]      the releases a default update follows: prd (default), stg (rcs too), dev (any build)
+#   drivabot latest                     the channel's latest release (install.sh --channel installs it)
+#   drivabot version | status | logs
+#   drivabot rest-pins                  output pins to inputs at their rest level (the service's ExecStopPost)
+#   drivabot <command> [--help] [--json]  any other command: the release's Node CLI (drivabot help lists them)
+# The robot app starts `update` outside its own process tree (systemd-run, or detached in Docker), so it survives the
+# restart it triggers.
+set -euo pipefail
+
+REPO="${DRIVABOT_REPO:-drivabot/robot}"
+HOME_DIR="${DRIVABOT_HOME:-/opt/drivabot}"
+NODE_BIN="${DRIVABOT_NODE_BIN:-$HOME_DIR/node/bin}"
+RELEASES="$HOME_DIR/releases"
+CURRENT="$HOME_DIR/current"
+# The app writes it on every connection (`<version> <date>`): src/update/update-files.ts.
+CONNECTED="$HOME_DIR/run/connected"
+SERVICE=drivabot
+HEALTH_TIMEOUT_S=90
+# systemd (a Pi, install.sh) or docker (docker-entrypoint.sh supervises the app, its pid and output in run/).
+RUNTIME="${DRIVABOT_RUNTIME:-systemd}"
+APP_PID="$HOME_DIR/run/app.pid"
+APP_LOG="$HOME_DIR/run/app.log"
+# The app writes it when it starts its pins (`<gpio> <up|down>` per line): src/control/rest-file.ts.
+REST_PINS="$HOME_DIR/run/rest-pins"
+UNIT_DROPIN="/etc/systemd/system/$SERVICE.service.d/failsafe.conf"
+
+die()  { echo "drivabot: $*" >&2; exit 1; }
+step() { echo "==> $*"; }
+
+need_root() { [ "$(id -u)" = 0 ] || die "run as root: sudo drivabot $1"; }
+
+current_version() { [ -L "$CURRENT" ] && basename "$(readlink -f "$CURRENT")" || true; }
+
+# The releases `update` follows, as a server of that env offers them (robot-lib's channelRelease): prd the releases, stg
+# their rcs too, dev the last one published (a dev build of any branch included). DRIVABOT_CHANNEL (a Docker robot's
+# .env), else the file `drivabot channel` and install.sh --channel write, else prd.
+CHANNEL_FILE="$HOME_DIR/channel"
+channel() { echo "${DRIVABOT_CHANNEL:-$(cat "$CHANNEL_FILE" 2>/dev/null || echo prd)}"; }
+
+# The channel's release that has its archive (CI attaches it minutes after the release is published).
+# shellcheck disable=SC2016 # JavaScript, not shell
+PICK_RELEASE_JS='
+const channel = process.argv[1];
+const re = { prd: /^\d+\.\d+\.\d+$/, stg: /^\d+\.\d+\.\d+(-rc\.\d+)?$/, dev: /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.]+)?$/ }[channel];
+if (!re) { console.error(`drivabot: unknown channel ${channel} (prd, stg or dev)`); process.exit(1); }
+// x.y.z, then a release above its rcs, rcs numerically.
+const key = v => { const [core, pre] = v.split("+")[0].split(/-(.*)/s); return [...core.split(".").map(Number), pre ? 0 : 1, pre ?? ""]; };
+const cmp = (a, b) => { const x = key(a), y = key(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] - y[i]; return x[4].localeCompare(y[4], "en", { numeric: true }); };
+let json = "";
+process.stdin.on("data", d => json += d).on("end", () => {
+  const all = JSON.parse(json)
+    .filter(r => !r.draft && r.tag_name.startsWith("robot@") && r.assets.some(a => a.name === "robot.tar.gz"))
+    .map(r => ({ version: r.tag_name.slice("robot@".length), at: r.published_at ?? "" }))
+    .filter(r => re.test(r.version));
+  const pick = channel === "dev" ? all.sort((a, b) => b.at.localeCompare(a.at))[0] : all.sort((a, b) => cmp(b.version, a.version))[0];
+  if (pick) console.log(pick.version);
+});'
+
+latest_version() {
+  curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" | "$NODE_BIN/node" -e "$PICK_RELEASE_JS" "$(channel)"
+}
+
+# DRIVABOT_RELEASE_BASE: a mirror (or a local server, to test the updater). A dev build's `+` (its build stamp) escaped.
+RELEASE_BASE="${DRIVABOT_RELEASE_BASE:-https://github.com/$REPO/releases/download}"
+asset_url() { echo "$RELEASE_BASE/robot%40${1//+/%2B}/$2"; }
+
+json_str() { "$NODE_BIN/node" -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$1"; }
+
+# A failure goes to last-update.json, which the app sends on its next connection; a success is only kept as history.
+write_result() { # <from> <to> <ok> [error]
+  local from=null error="" file="$HOME_DIR/last-update.reported.json"
+  [ -n "$1" ] && from="\"$1\""
+  if [ "$3" != true ]; then error=",\"error\":$(json_str "$4")"; file="$HOME_DIR/last-update.json"; fi
+  printf '{"from":%s,"to":"%s","ok":%s%s,"at":"%s"}\n' "$from" "$2" "$3" "$error" "$(date -u +%FT%TZ)" > "$file"
+}
+
+install_release() { # <version>: downloads and installs its native modules, the running release untouched
+  local dir="$RELEASES/$1" tmp="$RELEASES/$1.tmp"
+  [ -f "$dir/main.js" ] && { step "$1 already downloaded"; return 0; }
+  step "Downloading $1"
+  # `|| return 1` on each: called from an `if`, errexit doesn't apply in here.
+  rm -rf "$tmp" && mkdir -p "$tmp" || return 1
+  curl -fsSL "$(asset_url "$1" robot.tar.gz)" | tar -xz -C "$tmp" || return 1
+  # The native modules take minutes to compile on a Pi: reused from the running release when built for the same
+  # Node and the same declared versions, which is almost every update.
+  local key; key="$(native_key "$tmp")" || return 1
+  if [ -f "$CURRENT/node_modules/$NATIVE_STAMP" ] && [ "$(cat "$CURRENT/node_modules/$NATIVE_STAMP")" = "$key" ]; then
+    step "Native modules unchanged: reused"
+    cp -a "$CURRENT/node_modules" "$tmp/" || return 1
+  else
+    step "Installing native modules"
+    (cd "$tmp" && PATH="$NODE_BIN:$PATH" npm_config_update_notifier=false npm install --omit=dev --no-audit --no-fund --loglevel=error) || return 1
+    mkdir -p "$tmp/node_modules" && printf '%s' "$key" > "$tmp/node_modules/$NATIVE_STAMP" || return 1
+  fi
+  install_ffmpeg "$1" "$tmp" || return 1
+  mv "$tmp" "$dir"
+}
+
+# The video and audio publisher: our patched ffmpeg (ffmpeg/patches), attached to each release by its workflow, and
+# reused from the running release when unchanged (20 MB). A release without it for this CPU keeps the installed one;
+# a Docker image builds its own.
+install_ffmpeg() { # <version> <release dir>
+  [ "$RUNTIME" = docker ] && return 0
+  local arch sum
+  case "$(uname -m)" in aarch64) arch=arm64 ;; armv7l) arch=armv7l ;; *) return 0 ;; esac
+  sum="$(curl -fsSL "$(asset_url "$1" "ffmpeg-whip-$arch.sha256")")" \
+    || { step "No ffmpeg-whip for $arch in $1: the installed one kept"; return 0; }
+  if [ -f "$CURRENT/ffmpeg-whip" ] && [ "$(sha256sum "$CURRENT/ffmpeg-whip" | cut -d' ' -f1)" = "$sum" ]; then
+    step "ffmpeg-whip unchanged: reused"
+    cp -a "$CURRENT/ffmpeg-whip" "$2/" || return 1
+  else
+    step "Downloading ffmpeg-whip"
+    curl -fsSL "$(asset_url "$1" "ffmpeg-whip-$arch.gz")" | gunzip > "$2/ffmpeg-whip" || return 1
+    [ "$(sha256sum "$2/ffmpeg-whip" | cut -d' ' -f1)" = "$sum" ] || { echo "ffmpeg-whip: checksum mismatch" >&2; return 1; }
+    chmod 755 "$2/ffmpeg-whip" || return 1
+  fi
+}
+
+NATIVE_STAMP=.drivabot-native
+native_key() { # <release dir>: what its native modules are built for
+  "$NODE_BIN/node" -p 'process.version + " " + process.arch + " " + JSON.stringify(require(process.argv[1] + "/package.json").optionalDependencies || {})' "$1"
+}
+
+# Whatever ends the app (kill -9, out of memory, its watchdog), its pins rest: pigpio's PWM outlives a killed app.
+# NotifyAccess: the app turns systemd's watchdog on itself (src/runtime-watchdog.ts), an older release never does.
+# '-': a rolled-back CLI without rest-pins only fails the hook, never the unit.
+install_unit_dropin() {
+  local content
+  content="$(printf '[Service]\nNotifyAccess=all\nExecStopPost=-/usr/local/bin/drivabot rest-pins\n')"
+  [ "$(cat "$UNIT_DROPIN" 2>/dev/null)" = "$content" ] && return 0
+  mkdir -p "$(dirname "$UNIT_DROPIN")"
+  printf '%s\n' "$content" > "$UNIT_DROPIN"
+  systemctl daemon-reload
+}
+
+switch_to() { # <version>: atomic symlink swap, plus the CLI and ffmpeg-whip that ship with it (Docker runs the CLI from `current`)
+  ln -sfn "$RELEASES/$1" "$CURRENT.new" && mv -Tf "$CURRENT.new" "$CURRENT"
+  [ "$RUNTIME" = docker ] && return 0
+  install_unit_dropin
+  install -m 755 "$CURRENT/drivabot" /usr/local/bin/drivabot
+  # install replaces the file (a new inode): a publisher still running keeps its binary until the restart.
+  [ ! -f "$CURRENT/ffmpeg-whip" ] || install -m 755 "$CURRENT/ffmpeg-whip" /usr/local/bin/ffmpeg-whip
+}
+
+restart_app() {
+  if [ "$RUNTIME" = docker ]; then
+    # docker-entrypoint.sh starts `current` again once the app exits.
+    local pid; pid="$(cat "$APP_PID" 2>/dev/null || true)"
+    if [ -n "$pid" ]; then kill -TERM "$pid" 2>/dev/null || true; fi
+  else
+    systemctl restart "$SERVICE"
+  fi
+}
+
+app_output_since() { # <epoch>
+  if [ "$RUNTIME" = docker ]; then cat "$APP_LOG" 2>/dev/null || true # rewritten on every start: this run's only
+  else journalctl -u "$SERVICE" --since "@$1" --no-pager -o cat 2>/dev/null || true; fi
+}
+
+wait_connected() { # <version> <since epoch>
+  local deadline=$(( $(date +%s) + HEALTH_TIMEOUT_S ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    if [ -f "$CONNECTED" ] && [ "$(stat -c %Y "$CONNECTED")" -ge "$2" ] && [ "$(cut -d' ' -f1 "$CONNECTED")" = "$1" ]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+prune() { # keeps the current and the previous release
+  local keep_a="$1" keep_b="${2:-}"
+  for dir in "$RELEASES"/*; do
+    local name; name="$(basename "$dir")"
+    [ "$name" = "$keep_a" ] || [ "$name" = "$keep_b" ] || rm -rf "$dir"
+  done
+}
+
+cmd_update() {
+  need_root update
+  local target="" force=false
+  for arg in "$@"; do case "$arg" in --force) force=true ;; *) target="$arg" ;; esac; done
+  mkdir -p "$RELEASES" "$HOME_DIR/run"
+  exec 9>"$HOME_DIR/run/update.lock"
+  flock -n 9 || die "an update is already running"
+
+  local from; from="$(current_version)"
+  [ -n "$target" ] || target="$(latest_version)"
+  [ -n "$target" ] || die "no $(channel) release found on github.com/$REPO"
+  if [ "$from" = "$target" ] && [ "$force" = false ]; then
+    step "Already on $target"
+    # The app may have stopped its hardware for this update: a restart brings it back.
+    restart_app
+    return 0
+  fi
+  step "Updating ${from:-(none)} → $target"
+
+  if ! install_release "$target"; then
+    write_result "$from" "$target" false "Download or install of $target failed"
+    rm -rf "$RELEASES/$target.tmp"
+    restart_app || true
+    die "download or install of $target failed, still on ${from:-nothing}"
+  fi
+
+  local since; since="$(date +%s)"
+  switch_to "$target"
+  restart_app
+  step "Waiting for $target to connect (${HEALTH_TIMEOUT_S}s max)"
+  if wait_connected "$target" "$since"; then
+    write_result "$from" "$target" true
+    prune "$target" "$from"
+    step "Updated to $target"
+    return 0
+  fi
+
+  # The first error line of the new release's output says more than its last lines (a stack trace's tail).
+  local journal cause error
+  journal="$(app_output_since "$since")"
+  cause="$(grep -m1 -E 'Error|ERROR' <<<"$journal" || tail -n1 <<<"$journal")"
+  error="$target did not connect within ${HEALTH_TIMEOUT_S}s${cause:+: ${cause:0:300}}"
+  if [ -n "$from" ]; then
+    step "Rolling back to $from"
+    switch_to "$from"
+    rm -rf "${RELEASES:?}/$target"
+    write_result "$from" "$target" false "$error"
+    restart_app
+  else
+    write_result "$from" "$target" false "$error"
+  fi
+  die "$error"
+}
+
+cmd_install() { # [version]: nothing runs yet, so nothing to restart nor to wait for
+  need_root install
+  mkdir -p "$RELEASES" "$HOME_DIR/run"
+  local target="${1:-}"
+  [ -n "$target" ] || target="$(latest_version)"
+  [ -n "$target" ] || die "no $(channel) release found on github.com/$REPO"
+  if ! install_release "$target"; then
+    rm -rf "$RELEASES/$target.tmp"
+    die "download or install of $target failed"
+  fi
+  switch_to "$target"
+  step "Installed $target"
+}
+
+cmd_channel() { # [prd|stg|dev]: shows it, or sets the one a default update follows (the next update applies it)
+  if [ -z "${1:-}" ]; then channel; return; fi
+  case "$1" in prd|stg|dev) ;; *) die "channel: prd, stg or dev" ;; esac
+  [ -z "${DRIVABOT_CHANNEL:-}" ] || die "DRIVABOT_CHANNEL=$DRIVABOT_CHANNEL sets it: change it there"
+  need_root channel
+  mkdir -p "$HOME_DIR" && echo "$1" > "$CHANNEL_FILE"
+  step "Channel $1: sudo drivabot update installs its latest release"
+}
+
+cmd_status() {
+  if [ "$RUNTIME" = docker ]; then echo "$(current_version), app pid $(cat "$APP_PID" 2>/dev/null || echo none)"
+  else systemctl status "$SERVICE" --no-pager; fi
+}
+
+# The ops of the registry (robot-lib's OPS, src/cli): run from `current`, so they always match the running release.
+run_node_cli() {
+  [ -f "$CURRENT/cli.js" ] || die "the installed release has no Node CLI: sudo drivabot update"
+  "$NODE_BIN/node" "$CURRENT/cli.js" "$@"
+}
+
+usage() { sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# Inputs, not outputs at rest: a pin still toggled by pigpio's DMA ignores the writes once it is an input. Plain bash, no
+# Node: it runs while the app is dead, and must be quick. Never fails the unit: a missing tool or pin is skipped.
+cmd_rest_pins() {
+  [ -f "$REST_PINS" ] || return 0
+  local gpio pull
+  while read -r gpio pull; do
+    [[ "$gpio" =~ ^[0-9]+$ ]] || continue
+    if command -v pinctrl >/dev/null; then pinctrl set "$gpio" ip "$([ "$pull" = up ] && echo pu || echo pd)" || true
+    elif command -v raspi-gpio >/dev/null; then raspi-gpio set "$gpio" ip "$([ "$pull" = up ] && echo pu || echo pd)" || true
+    fi
+  done < "$REST_PINS"
+  echo "drivabot: output pins back to rest (inputs)"
+}
+
+cmd_logs() {
+  if [ "$RUNTIME" = docker ]; then exec tail -n 100 -f "$APP_LOG"
+  else exec journalctl -u "$SERVICE" -f -n 100; fi
+}
+
+case "${1:-}" in
+  update)   shift; cmd_update "$@" ;;
+  install)  shift; cmd_install "$@" ;;
+  channel)  shift; cmd_channel "$@" ;;
+  latest)   v="$(latest_version)"; [ -n "$v" ] || die "no $(channel) release found on github.com/$REPO"; echo "$v" ;;
+  version)  current_version ;;
+  # The service's state, then the robot's own (config, last connection); systemctl exits non-zero when it is stopped.
+  # --json: the robot's only, one parseable document.
+  status)   shift
+            case " $* " in *" --json "*) ;; *) cmd_status || true; echo ;; esac
+            run_node_cli status "$@" ;;
+  logs)     cmd_logs ;;
+  rest-pins) cmd_rest_pins ;;
+  ""|help|--help|-h)
+            usage; echo; [ -f "$CURRENT/cli.js" ] && run_node_cli help ;;
+  *)        run_node_cli "$@" ;;
+esac

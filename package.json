@@ -1,0 +1,37 @@
+{
+	"name": "@drivabot/robot",
+	"version": "0.0.0",
+	"license": "MIT",
+	"scripts": {
+		"init:pi": "node scripts/remote-init.mjs",
+		"install:service": "node scripts/remote-install-service.mjs",
+		"deploy:ffmpeg": "node scripts/remote-deploy-ffmpeg.mjs",
+		"build": "tsc",
+		"deploy:dist": "node scripts/remote-deploy-dist.mjs",
+		"pi:mode": "node scripts/pi-mode.mjs",
+		"start": "bash scripts/run.sh",
+		"dev:remote": "node scripts/remote-dev.mjs",
+		"setup:ssh-key": "node scripts/setup-ssh-key.mjs",
+		"build:release": "pnpm --filter @drivabot/robot-lib build && node scripts/build-release.mjs"
+	},
+	"dependencies": {
+		"@drivabot/robot-lib": "workspace:*",
+		"multicast-dns": "^7.2.5",
+		"socket.io-client": "^4.8.3",
+		"werift": "^0.29.3"
+	},
+	"optionalDependencies": {
+		"i2c-bus": "^5.2.3",
+		"pigpio": "^3.3.1"
+	},
+	"devDependencies": {
+		"@types/multicast-dns": "^7.2.4",
+		"@types/node": "^25.6.0",
+		"concurrently": "^9.1.2",
+		"dotenv": "^16.4.7",
+		"esbuild": "^0.28.2",
+		"tsc-watch": "^7.2.0",
+		"typescript": "^6.0.3"
+	},
+	"packageManager": "pnpm@10.33.2"
+}

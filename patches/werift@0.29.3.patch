@@ -1,0 +1,104 @@
+diff --git a/lib/index.mjs b/lib/index.mjs
+index e52dc3e2135db3d18e357f41ee221037c797bb97..5fa6098129099902027eaee82174e80c48e323d8 100644
+--- a/lib/index.mjs
++++ b/lib/index.mjs
+@@ -33749,9 +33749,9 @@ var SCTP_MAX_ASSOCIATION_RETRANS = 10;
+ var SCTP_MAX_INIT_RETRANS = 8;
+ var SCTP_RTO_ALPHA = 1 / 8;
+ var SCTP_RTO_BETA = 1 / 4;
+-var SCTP_RTO_INITIAL = 3;
+-var SCTP_RTO_MIN = 1;
+-var SCTP_RTO_MAX = 60;
++var SCTP_RTO_INITIAL = 0.5;
++var SCTP_RTO_MIN = 0.1;
++var SCTP_RTO_MAX = 1;
+ var SCTP_TSN_MODULO = 2 ** 32;
+ var SCTP_SACK_DELAY_MS = 200;
+ var SCTP_HEARTBEAT_INTERVAL = 30;
+@@ -35154,7 +35154,7 @@ var SCTP = class _SCTP {
+   maybeAbandon(chunk) {
+     if (chunk.abandoned) return true;
+     if (chunk.acked) return false;
+-    const abandon = !!chunk.maxRetransmits && chunk.maxRetransmits < chunk.sentCount || this.isExpired(chunk);
++    const abandon = chunk.maxRetransmits != null && chunk.maxRetransmits < chunk.sentCount || this.isExpired(chunk);
+     if (!abandon) return false;
+     const chunkPos = this.sentQueue.findIndex((v) => v === chunk);
+     if (chunkPos < 0) return false;
+diff --git a/lib/polyfill/dom.mjs b/lib/polyfill/dom.mjs
+index 62b8a1737b39ee0f1b210efa04446e67218f5820..5a43e33f40d73fc7de0066b4681140c25cabb38e 100644
+--- a/lib/polyfill/dom.mjs
++++ b/lib/polyfill/dom.mjs
+@@ -31564,9 +31564,9 @@ var SCTP_MAX_ASSOCIATION_RETRANS = 10;
+ var SCTP_MAX_INIT_RETRANS = 8;
+ var SCTP_RTO_ALPHA = 1 / 8;
+ var SCTP_RTO_BETA = 1 / 4;
+-var SCTP_RTO_INITIAL = 3;
+-var SCTP_RTO_MIN = 1;
+-var SCTP_RTO_MAX = 60;
++var SCTP_RTO_INITIAL = 0.5;
++var SCTP_RTO_MIN = 0.1;
++var SCTP_RTO_MAX = 1;
+ var SCTP_TSN_MODULO = 2 ** 32;
+ var SCTP_SACK_DELAY_MS = 200;
+ var SCTP_HEARTBEAT_INTERVAL = 30;
+@@ -32969,7 +32969,7 @@ var SCTP = class _SCTP {
+   maybeAbandon(chunk) {
+     if (chunk.abandoned) return true;
+     if (chunk.acked) return false;
+-    const abandon = !!chunk.maxRetransmits && chunk.maxRetransmits < chunk.sentCount || this.isExpired(chunk);
++    const abandon = chunk.maxRetransmits != null && chunk.maxRetransmits < chunk.sentCount || this.isExpired(chunk);
+     if (!abandon) return false;
+     const chunkPos = this.sentQueue.findIndex((v) => v === chunk);
+     if (chunkPos < 0) return false;
+diff --git a/lib/polyfill/index.mjs b/lib/polyfill/index.mjs
+index 8a20b03f7bae129e1d3a4dde214dfefd9876907d..e7929126af7fdd2c45fa7822597b491a56b34e6e 100644
+--- a/lib/polyfill/index.mjs
++++ b/lib/polyfill/index.mjs
+@@ -30887,9 +30887,9 @@ var SCTP_MAX_ASSOCIATION_RETRANS = 10;
+ var SCTP_MAX_INIT_RETRANS = 8;
+ var SCTP_RTO_ALPHA = 1 / 8;
+ var SCTP_RTO_BETA = 1 / 4;
+-var SCTP_RTO_INITIAL = 3;
+-var SCTP_RTO_MIN = 1;
+-var SCTP_RTO_MAX = 60;
++var SCTP_RTO_INITIAL = 0.5;
++var SCTP_RTO_MIN = 0.1;
++var SCTP_RTO_MAX = 1;
+ var SCTP_TSN_MODULO = 2 ** 32;
+ var SCTP_SACK_DELAY_MS = 200;
+ var SCTP_HEARTBEAT_INTERVAL = 30;
+@@ -32292,7 +32292,7 @@ var SCTP = class _SCTP {
+   maybeAbandon(chunk) {
+     if (chunk.abandoned) return true;
+     if (chunk.acked) return false;
+-    const abandon = !!chunk.maxRetransmits && chunk.maxRetransmits < chunk.sentCount || this.isExpired(chunk);
++    const abandon = chunk.maxRetransmits != null && chunk.maxRetransmits < chunk.sentCount || this.isExpired(chunk);
+     if (!abandon) return false;
+     const chunkPos = this.sentQueue.findIndex((v) => v === chunk);
+     if (chunkPos < 0) return false;
+diff --git a/lib/sctp/src/sctp.js b/lib/sctp/src/sctp.js
+index 750cf214f625e20a9b6f2a64a68d8e25fd81fc02..48a7ec04ddff142463eae2e62d4c6ed6232bae35 100644
+--- a/lib/sctp/src/sctp.js
++++ b/lib/sctp/src/sctp.js
+@@ -56,9 +56,9 @@ const SCTP_MAX_INIT_RETRANS = 8;
+ const SCTP_RTO_ALPHA = 1 / 8;
+ const SCTP_RTO_BETA = 1 / 4;
+ // RFC 9260 RTO.Initial/RTO.Min/RTO.Max defaults and bounds are in seconds.
+-const SCTP_RTO_INITIAL = 3;
+-const SCTP_RTO_MIN = 1;
+-const SCTP_RTO_MAX = 60;
++const SCTP_RTO_INITIAL = 0.5;
++const SCTP_RTO_MIN = 0.1;
++const SCTP_RTO_MAX = 1;
+ const SCTP_TSN_MODULO = 2 ** 32;
+ // RFC 9260 delayed ACK guidance: send SACK within 200ms at the latest.
+ // Use a small default delay to keep request/response latency low while still delaying ACKs.
+@@ -2103,7 +2103,7 @@ class SCTP {
+         // make the FORWARD-TSN discard data the receiver could deliver.
+         if (chunk.acked)
+             return false;
+-        const abandon = (!!chunk.maxRetransmits && chunk.maxRetransmits < chunk.sentCount) ||
++        const abandon = (chunk.maxRetransmits != null && chunk.maxRetransmits < chunk.sentCount) ||
+             this.isExpired(chunk);
+         if (!abandon)
+             return false;

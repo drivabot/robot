@@ -1,0 +1,9 @@
+packages:
+  - lib
+
+onlyBuiltDependencies:
+  - esbuild
+  - i2c-bus
+  - pigpio
+patchedDependencies:
+  werift@0.29.3: patches/werift@0.29.3.patch

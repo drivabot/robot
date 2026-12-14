@@ -1,0 +1,17 @@
+diff --git a/libavformat/tls_openssl.c b/libavformat/tls_openssl.c
+index 9982cde..03a699a 100644
+--- a/libavformat/tls_openssl.c
++++ b/libavformat/tls_openssl.c
+@@ -733,8 +733,10 @@ static av_cold int openssl_init_ca_key_cert(URLContext *h)
+     if (s->ca_file) {
+         if (!SSL_CTX_load_verify_locations(c->ctx, s->ca_file, NULL))
+             av_log(h, AV_LOG_ERROR, "SSL_CTX_load_verify_locations %s\n", openssl_get_error(c));
+-    } else {
+-        if (!SSL_CTX_set_default_verify_paths(c->ctx)) {
++    } else if (s->verify) {
++        /* The hashed directory, looked up per issuer: the default file too parses the whole CA bundle at each
++         * connection, 0.3 s on a Raspberry Pi 3. Not verifying (DTLS, checked by fingerprint), no CA at all. */
++        if (!SSL_CTX_set_default_verify_dir(c->ctx)) {
+             // Only log the failure but do not error out, as this is not fatal
+             av_log(h, AV_LOG_WARNING, "Failure setting default verify locations: %s\n",
+                 openssl_get_error(c));

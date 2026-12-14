@@ -1,0 +1,71 @@
+name: Release Robot
+
+# `pnpm ci-scripts release robot <env>` tags `robot@<version>` and publishes its GitHub release, a pre-release on dev
+# and stg (with a user token, so this runs): the jobs attach what install.sh, `drivabot update` and a Docker robot
+# download from it.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to (re)build, e.g. robot@1.2.0'
+        required: true
+
+jobs:
+  # Our patched ffmpeg, built only when what builds it changed (ffmpeg.yml).
+  ffmpeg:
+    uses: ./.github/workflows/ffmpeg.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ github.event.release.tag_name || inputs.tag }}
+
+  # Last: a robot picks a release once it has robot.tar.gz, by then with its ffmpeg. A failed ffmpeg build still
+  # releases (robots keep the ffmpeg they have).
+  assets:
+    needs: ffmpeg
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Version
+        run: |
+          case "$TAG" in robot@*) ;; *) echo "Not a robot release: $TAG"; exit 1 ;; esac
+          echo "VERSION=${TAG#robot@}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: |
+          pnpm --filter @drivabot/robot-lib build
+          node scripts/build-release.mjs "$VERSION"
+
+      - name: Attach to the release
+        run: gh release upload "$TAG" release/robot.tar.gz release/install.sh release/drivabot release/cli.js release/docker-compose.yml --clobber
+
+      # Every env's server reads the releases again and picks its channel's: they poll GitHub only every 6 h (its
+      # unauthenticated limit). A server down or not deployed yet only warns: its poll catches up.
+      - name: Tell the servers
+        env:
+          HOOK_SECRET: ${{ secrets.ROBOT_RELEASES_HOOK_SECRET }}
+        run: |
+          for api in https://api.dev.drivabot.com https://api.stg.drivabot.com https://api.drivabot.com; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -m 30 -X POST -H "Authorization: Bearer $HOOK_SECRET" "$api/robot-releases/published") || true
+            [ "$code" = 204 ] && echo "$api: told" || echo "::warning::$api/robot-releases/published answered $code"
+          done

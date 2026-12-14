@@ -1,0 +1,45 @@
+diff --git a/libavformat/whip.c b/libavformat/whip.c
+index 39bb311..6561be2 100644
+--- a/libavformat/whip.c
++++ b/libavformat/whip.c
+@@ -327,6 +327,9 @@ typedef struct WHIPContext {
+      */
+     int pkt_size;
+     int ts_buffer_size;/* Underlying protocol send/receive buffer size */
++    /* Datagrams dropped on a full send buffer since the last warning, and when it was logged. */
++    int udp_dropped;
++    int64_t udp_dropped_logged;
+     /**
+      * The optional Bearer token for WHIP Authorization.
+      * See https://www.ietf.org/archive/id/draft-ietf-wish-whip-08.html#name-authentication-and-authoriz
+@@ -1583,6 +1586,18 @@ static int on_rtp_write_packet(void *opaque, const uint8_t *buf, int buf_size)
+     }
+ 
+     ret = ffurl_write(whip->udp, whip->buf, cipher_size);
++    if (ret == AVERROR(EAGAIN)) {
++        /* A full send buffer is congestion (a Wi-Fi stall), not a broken session: drop the datagram as any
++         * WebRTC sender does, the peer's NACK gets it back from the RTP history. Failing here ended the session. */
++        int64_t now = av_gettime_relative();
++        whip->udp_dropped++;
++        if (now - whip->udp_dropped_logged > 1000000) {
++            av_log(whip, AV_LOG_WARNING, "UDP send buffer full, dropped %d packets\n", whip->udp_dropped);
++            whip->udp_dropped = 0;
++            whip->udp_dropped_logged = now;
++        }
++        return buf_size;
++    }
+     if (ret < 0) {
+         av_log(whip, AV_LOG_ERROR, "Failed to write packet=%dB, ret=%d\n", cipher_size, ret);
+         return ret;
+@@ -2042,6 +2057,11 @@ static int whip_write_packet(AVFormatContext *s, AVPacket *pkt)
+             goto end;
+         }
+         ret = ffurl_write(whip->udp, whip->buf, size);
++        /* Send buffer full: tried again on the next packet, the consent only expires after 30 s. */
++        if (ret == AVERROR(EAGAIN)) {
++            ret = 0;
++            goto write_packet;
++        }
+         if (ret < 0) {
+             av_log(whip, AV_LOG_ERROR, "Failed to send STUN binding request, size=%d\n", size);
+             goto end;

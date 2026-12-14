@@ -1,0 +1,4 @@
+# The context is the repo root (ffmpeg/build.sh, a git context in docker-compose.yml): the image needs only these files.
+*
+!docker/bootstrap.sh
+!ffmpeg/patches

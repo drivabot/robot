@@ -1,0 +1,7 @@
+{
+  "mode": "hidden",
+  "kits": [
+    "core",
+    "env"
+  ]
+}
