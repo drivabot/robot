@@ -1,0 +1,104 @@
+// DrivaBot - drivabot.com
+import type { FailsafeReason } from '@drivabot/robot-lib';
+import { monotonicMs } from '../clock';
+import type { Component, RuntimeConfig } from '../lifecycle';
+import { LogService } from '../log/log.service';
+import { Notifier } from '../notifier';
+import { WifiService } from './wifi.service';
+import * as nm from './nmcli';
+
+/** The failsafe held this long on a lost link: not a hiccup, and nobody drives anyway. */
+const LINK_LOST_FOR_MS = 5_000;
+/** Below this signal (%) the current network is worth leaving... */
+const WEAK_SIGNAL = 40;
+/** ...for a saved one at least this many points stronger: no back and forth between two alike. */
+const BETTER_BY = 20;
+/** Asleep, the signal is looked at this often; the radio scans only when it is weak. */
+const ASLEEP_CHECK_EVERY_MS = 2 * 60_000;
+/** At least this long between two switches. */
+const COOLDOWN_MS = 5 * 60_000;
+
+/**
+ * The server config's `wifiRoaming`: moves to a clearly stronger saved Wi-Fi, only when the move cuts nobody off. A scan
+ * delays the controls (one radio) and a switch drops the link for seconds, so both wait for a failsafe held on a lost
+ * link, or for the robot asleep. NetworkManager's priorities only choose at boot or after a drop; an explicit `up` beats
+ * them and it never moves back on its own. Never with the setup hotspot up.
+ */
+export class WifiRoamingService implements Component {
+  readonly name = 'wifi-roaming';
+
+  /** From the config fetched on each wake, kept while asleep: off until the first wake after boot. */
+  private enabled      = false;
+  private awake        = false;
+  private checking     = false;
+  private lastSwitchAt = -Infinity;
+  /** The last "nothing better" logged: asleep on a weak network, the same line every 2 minutes would be noise. */
+  private lastNote     = '';
+  private linkTimer:   NodeJS.Timeout | null = null;
+  private asleepTimer: NodeJS.Timeout | null = null;
+
+  constructor(private readonly wifi: WifiService, failsafeChanged: Notifier<FailsafeReason | null>, private readonly log: LogService) {
+    failsafeChanged.register((reason) => this.onFailsafe(reason));
+  }
+
+  async start(config: RuntimeConfig): Promise<void> {
+    this.enabled = config.config.wifiRoaming ?? false;
+    this.awake   = true;
+    this.clearTimers();
+  }
+
+  async stop(): Promise<void> {
+    this.awake = false;
+    this.clearTimers();
+    if (!this.enabled || !nm.wifiManaged()) return;
+    this.asleepTimer = setInterval(() => void this.check('Asleep'), ASLEEP_CHECK_EVERY_MS);
+    this.asleepTimer.unref();
+  }
+
+  private onFailsafe(reason: FailsafeReason | null) {
+    if (reason !== 'link' || !this.awake || !this.enabled) { this.clearLinkTimer(); return; }
+    if (this.linkTimer) return;
+    this.linkTimer = setTimeout(() => { this.linkTimer = null; void this.check('Link lost'); }, LINK_LOST_FOR_MS);
+  }
+
+  private async check(why: string): Promise<void> {
+    const { hotspot, joining } = this.wifi.state;
+    if (this.checking || hotspot || joining || monotonicMs() - this.lastSwitchAt < COOLDOWN_MS) return;
+    this.checking = true;
+    try {
+      // Not connected: NetworkManager is already joining one of its saved networks.
+      const current = await nm.connectedWifi();
+      if (!current || current.signal >= WEAK_SIGNAL) return;
+      const saved  = await nm.savedSsids();
+      // Strongest first
+      const better = (await nm.scan()).find((n) => n.ssid !== current.ssid && saved.has(n.ssid) && n.signal >= current.signal + BETTER_BY);
+      if (!better) {
+        const note = `${current.ssid} weak (${current.signal} %), no saved network clearly stronger`;
+        if (note !== this.lastNote) this.log.info(`${why}: ${note}`);
+        this.lastNote = note;
+        return;
+      }
+      this.lastNote     = '';
+      this.lastSwitchAt = monotonicMs();
+      this.log.info(`${why}: leaving ${current.ssid} (${current.signal} %) for ${better.ssid} (${better.signal} %)`);
+      const { ok, error } = await nm.join(saved.get(better.ssid)!);
+      if (ok) this.log.info(`Joined ${better.ssid}`);
+      else this.log.warn(`Could not join ${better.ssid}: ${error} (NetworkManager falls back on its saved networks)`);
+    } catch (e) {
+      this.log.warn(`Wi-Fi roaming check failed: ${(e as Error).message}`);
+    } finally {
+      this.checking = false;
+    }
+  }
+
+  private clearLinkTimer() {
+    if (this.linkTimer) clearTimeout(this.linkTimer);
+    this.linkTimer = null;
+  }
+
+  private clearTimers() {
+    this.clearLinkTimer();
+    if (this.asleepTimer) clearInterval(this.asleepTimer);
+    this.asleepTimer = null;
+  }
+}

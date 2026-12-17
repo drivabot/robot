@@ -14,7 +14,7 @@ export class RemoteConfigService {
     const parsed = RobotConfigInitSchema.safeParse(res.data);
     if (!parsed.success) throw new Error(`Invalid config: ${parsed.error.message}`);
     const config = deepFreeze(parsed.data);
-    this.log.info(`Loaded: robotId=${config.robotId} pins=${config.config.pins?.length ?? 0} ptz=${config.config.ptz?.map((a) => `${a.axis}(${a.mode})`).join(',') || 'none'}${config.config.ptzOneAxis ? ' (one axis)' : ''} video=${videoSources(config.config.video).map((s) => `${s.id}(${s.kind})`).join(',')}${config.videoSource ? ` [${config.videoSource}]` : ''} audio=${describeAudio(config.config.audio)}`);
+    this.log.info(`Loaded: robotId=${config.robotId} pins=${config.config.pins?.length ?? 0} ptz=${config.config.ptz?.map((a) => `${a.axis}(${a.mode})`).join(',') || 'none'}${config.config.ptzOneAxis ? ' (one axis)' : ''} video=${videoSources(config.config.video).map((s) => `${s.id}(${s.kind})`).join(',')}${config.videoSource ? ` [${config.videoSource}]` : ''} audio=${describeAudio(config.config.audio)}${config.config.wifiRoaming ? ' wifi-roaming' : ''}`);
     return config;
   }
 }

@@ -139,6 +139,17 @@ export async function savedNetworks(): Promise<{ name: string; active: boolean }
     .map(([name, , active]) => ({ name: name!, active: active === 'yes' }));
 }
 
+/** The saved Wi-Fi connections by the SSID they join (a name may differ from it: Imager's `preconfigured`). */
+export async function savedSsids(): Promise<Map<string, string>> {
+  const bySsid = new Map<string, string>();
+  for (const { name } of await savedNetworks()) {
+    const { ok, out } = await nmcli(['-g', '802-11-wireless.ssid', 'connection', 'show', name]);
+    const ssid = fields(out.trim())[0];
+    if (ok && ssid && !bySsid.has(ssid)) bySsid.set(ssid, name);
+  }
+  return bySsid;
+}
+
 export async function forgetNetwork(name: string): Promise<void> {
   const { ok, err } = await nmcli(['connection', 'delete', name]);
   if (!ok) throw new Error(err.trim());

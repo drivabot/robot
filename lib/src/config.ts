@@ -174,6 +174,8 @@ export const RobotConfigSchema = z.object({
   ptz:     z.array(PtzAxisConfigSchema).optional(),
   // The camera can't move pan and tilt together (Tapo): in speed, one of the two moves, the one pushed last.
   ptzOneAxis: z.boolean().optional(),
+  // Moves to a clearly stronger saved Wi-Fi when nobody drives (a lost link, asleep). Absent: never, the owner opts in.
+  wifiRoaming: z.boolean().optional(),
   audio:   AudioConfigSchema.optional(),
   video:   VideoConfigSchema.optional(),
 });

@@ -27,7 +27,7 @@ src/
 ├── identity/  # Ed25519 key pair: IDENTITY_KEY / identityKey, else generated once in $DRIVABOT_HOME/identity.key
 ├── pairing/   # Unknown identity: waits on /pairing, shows its code (log box, local page, `drivabot pair` via run/pairing.json), presents its enrollment key, back to /robot once claimed
 ├── local-page/ # HTTP page on the LAN (port 80, Docker 4320, LOCAL_PAGE_PORT) + mDNS drivabot-xxxx.local, drivabot.local, DNS-SD _drivabot._tcp (lists the other robots): runs ops
-├── wifi/      # NetworkManager (nmcli): no network 45 s after boot → open setup hotspot drivabot-XXXX + captive portal (DNS → page)
+├── wifi/      # NetworkManager (nmcli): no network 45 s after boot → open setup hotspot drivabot-XXXX + captive portal (DNS → page); config `wifiRoaming`: a stronger saved network on a lost link held 5 s or asleep (`wifi-roaming.service.ts`)
 ├── maintenance/ # Physical presence: GPIO 16 jumper (pins 34-36 on the board's edge, boot or held 3 s), SD card file, MAINTENANCE=1 → a 2 min window, the first page session takes control (WPS-like)
 ├── ops/       # Handlers of the registry's `runsOn: 'robot'` ops (lib/src/ops)
 ├── setup/     # drivabot-setup.json on the SD card (made on drivabot.com): server, camera, Wi-Fi applied at start; its enrollment key kept in $DRIVABOT_HOME/enroll-key
