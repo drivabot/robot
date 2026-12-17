@@ -42,6 +42,9 @@ export function initGpio(mock: boolean, log: LogService): void {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const pigpio = require('pigpio');
+    // Off: its socket (*:8888, anyone on the network could drive the pins), its /dev/pigpio FIFO and the thread that
+    // samples the levels for alerts (~6 % of a Pi 3A+ core): the app calls pigpio directly and uses no alerts.
+    pigpio.configureInterfaces(pigpio.DISABLE_FIFO_IF | pigpio.DISABLE_SOCK_IF | pigpio.DISABLE_ALERT);
     pigpio.initialize();
     Gpio       = pigpio.Gpio;
     outputMode = pigpio.Gpio.OUTPUT;
