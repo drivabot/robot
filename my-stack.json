@@ -1,5 +1,6 @@
 {
   "mode": "hidden",
+  "issueLanguage": "en",
   "kits": [
     "core",
     "env"
