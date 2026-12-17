@@ -4,7 +4,7 @@ import { LogService } from '../log/log.service';
 import { HealthRegistry } from '../health/health.registry';
 import { SocketService } from '../socket/socket.service';
 import type { Component, RuntimeConfig } from '../lifecycle';
-import { Pin } from './pin';
+import { Pin, type RestReason } from './pin';
 import { gpioAvailable } from './gpio-factory';
 import { PtzService } from '../ptz/ptz.service';
 import { Notifier } from '../notifier';
@@ -18,6 +18,8 @@ import { monotonicMs } from '../clock';
  * Until then the last values hold: a short gap (a 4G hiccup) doesn't stop the robot.
  */
 const FAILSAFE_MS = 500;
+/** How long a `releaseOnSleep` servo gets to reach its sleep position before it is released. */
+const RELEASE_AFTER_MS = 1_000;
 
 export class ControlService implements Component {
   readonly name = 'control';
@@ -32,6 +34,10 @@ export class ControlService implements Component {
   /** The video stopped: the drivers would steer a frozen picture. Until its first frame too. */
   private videoLost = true;
   private hasOutputs = false;
+  /** The values of the `onSleep: keep` pins at the last sleep (`<gpio>:<op>`): given back to them on wake. */
+  private readonly held = new Map<string, number>();
+  /** Releases the `releaseOnSleep` servos once the sleep put them in place; cleared on wake. */
+  private releaseTimer: NodeJS.Timeout | null = null;
 
   /** The failsafe tripped, with why, or cleared (`null`): the drivers see it on the video. */
   readonly failsafeChanged = new Notifier<FailsafeReason | null>();
@@ -88,12 +94,13 @@ export class ControlService implements Component {
     if (!this.active) return;
     if (this.videoLost) {
       this.log.warn('Failsafe: no video, outputs back to rest');
-      this.rest();
+      this.rest('failsafe');
     }
     this.updateTripped();
   }
 
   async start(config: RuntimeConfig): Promise<void> {
+    this.clearRelease();
     this.pins.clear();
     this.rejected.clear();
     const pinConfigs = config.config.pins ?? [];
@@ -105,9 +112,12 @@ export class ControlService implements Component {
     }
     for (const pinConfig of gpioAvailable() ? pinConfigs : []) {
       const pin = new Pin(pinConfig);
-      pin.rest();
+      // A pin kept through the sleep wakes where it slept (a camera on servos stays aimed), one with a wake value takes
+      // it (a light on); its first start, nothing kept yet.
+      pin.wake(pinConfig.onSleep === 'keep' ? this.held.get(`${pinConfig.pin}:${pinConfig.op}`) : undefined);
       this.pins.set(pinConfig.pin, pin);
     }
+    this.held.clear();
     if (gpioAvailable()) {
       const error = writeRestPins(pinConfigs);
       if (error) this.log.warn(`Rest pins not saved, a killed app leaves them as they are: ${error}`);
@@ -128,7 +138,18 @@ export class ControlService implements Component {
     this.clearFailsafe();
     this.linkLost = false;
     this.updateTripped();
-    this.rest();
+    this.rest('sleep');
+    for (const [n, pin] of this.pins) if (pin.keepOnSleep && pin.value !== null) this.held.set(`${n}:${pin.op}`, pin.value);
+    const releasing = [...this.pins].filter(([, pin]) => pin.releasesOnSleep);
+    if (releasing.length) {
+      // Time for the servo to get there first.
+      this.releaseTimer = setTimeout(() => {
+        this.releaseTimer = null;
+        for (const [n, pin] of releasing) {
+          try { pin.release(); } catch (e) { this.log.error(`Pin ${n} release failed: ${String(e)}`); }
+        }
+      }, RELEASE_AFTER_MS);
+    }
     this.ptz.stop();
     this.log.info('Stopped');
   }
@@ -137,7 +158,7 @@ export class ControlService implements Component {
   halt() {
     if (!this.active) return;
     this.clearFailsafe();
-    this.rest();
+    this.rest('failsafe');
     this.log.info('Halted (link lost)');
   }
 
@@ -160,7 +181,7 @@ export class ControlService implements Component {
     this.failsafeTimer = setTimeout(() => {
       this.failsafeTimer = null;
       this.log.warn('Failsafe triggered: outputs back to rest');
-      this.rest();
+      this.rest('failsafe');
       this.linkLost = true;
       this.updateTripped();
     }, FAILSAFE_MS);
@@ -181,14 +202,20 @@ export class ControlService implements Component {
     this.failsafeChanged.emit(tripped);
   }
 
+  private clearRelease() {
+    if (this.releaseTimer) clearTimeout(this.releaseTimer);
+    this.releaseTimer = null;
+  }
+
   private clearFailsafe() {
     if (this.failsafeTimer) { clearTimeout(this.failsafeTimer); this.failsafeTimer = null; }
   }
 
-  private rest() {
+  /** Every output to rest but the pins keeping their value for this reason; the camera's speed moves stop. */
+  private rest(reason: RestReason) {
     this.ptz.rest();
     for (const [n, pin] of this.pins) {
-      try { pin.rest(); } catch (e) { this.log.error(`Pin ${n} rest failed: ${String(e)}`); }
+      try { pin.rest(reason); } catch (e) { this.log.error(`Pin ${n} rest failed: ${String(e)}`); }
     }
   }
 }

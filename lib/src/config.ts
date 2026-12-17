@@ -24,6 +24,17 @@ export const PinConfigSchema = z.object({
   pin:          GpioPinSchema,
   op:           PinOpSchema,
   defaultValue: z.number(),
+  // What it does when the failsafe trips (no frames, no video, the link lost): back to `defaultValue` (none), `keep`
+  // its last value (a camera on servos that must not swing back to center), or this value (hazard lights on).
+  onFailsafe: z.union([z.literal('keep'), z.number()]).optional(),
+  // When the robot goes to sleep: `defaultValue` (none), `keep` its last value (given back on wake), or this value.
+  onSleep:    z.union([z.literal('keep'), z.number()]).optional(),
+  // A servo released (no pulse) a moment after the sleep put it in place: it stays there without forcing, humming or
+  // drawing current; the value it was given still comes back on wake.
+  releaseOnSleep: z.boolean().optional(),
+  // When the robot wakes, its first start included: what the sleep kept, else `defaultValue` (none); `rest` on
+  // `defaultValue` anyway; or this value (a light on). The server's frames follow.
+  onWake:     z.union([z.literal('rest'), z.number()]).optional(),
 });
 export type PinConfig = z.infer<typeof PinConfigSchema>;
 
