@@ -69,8 +69,9 @@ export const RobotFailsafeReportSchema = RobotTelemetryDataSchema.pick({ failsaf
 export type RobotFailsafeReport = z.infer<typeof RobotFailsafeReportSchema>;
 
 /**
- * Robot → server, like a radio receiver's telemetry: every ROBOT_FRAME_MS on its UDP channel (`RtcRobotFrame`), every
- * ROBOT_SOCKET_FRAME_MS on the socket when the channel is down. A whole state each time, a lost one replaced by the next.
+ * Robot → server, like a radio receiver's telemetry: awake, every 2 ROBOT_FRAME_MS on its UDP channel (`RtcRobotFrame`),
+ * every ROBOT_SOCKET_FRAME_MS on the socket when the channel is down; asleep, every second; at once on a change of
+ * status or failsafe. A whole state each time, a lost one replaced by the next.
  */
 export const RobotFrameSchema = z.object({
   // Grows with each frame: one older than the last taken (the channel is unordered) is dropped.

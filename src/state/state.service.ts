@@ -72,6 +72,11 @@ export class StateService {
     }
   }
 
+  /** Woken up and running, its errors included: someone may be driving. */
+  get awake(): boolean {
+    return this.actual === 'awake';
+  }
+
   get errors(): string[] {
     return this.health.errors;
   }
