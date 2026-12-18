@@ -58,6 +58,7 @@ startRuntimeWatchdog(command, log.child('watchdog'));
 const socket       = new SocketService(localConfig, log.child('socket'));
 const pairing      = new PairingService(socket, localConfig, log.child('pairing'));
 const wifi         = new WifiService(localConfig.identity.fingerprint, log.child('wifi'));
+wifi.watchServer(socket);
 wifi.start();
 if (setupWifi && wifiManaged()) {
   const setupLog = log.child('setup');

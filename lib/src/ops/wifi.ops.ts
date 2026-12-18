@@ -42,6 +42,17 @@ export const RobotWifiRemoveOp = defineOp({
   audience:    'user',
 });
 
+export const RobotWifiConnectOp = defineOp({
+  name:        'robot.wifi.connect',
+  summary:     'Move the robot to another of its saved Wi-Fi networks now',
+  description: 'After the answer, the link drops for a few seconds. Back to the network it left when it does not reach the '
+    + 'server from the new one within a minute: a network without internet never strands it. Not while its setup hotspot runs.',
+  input:       z.object({ name: z.string().min(1).max(64).describe('The saved network, as robot.wifi.list lists it') }),
+  output:      z.object({ status: z.literal('switching') }),
+  runsOn:      'robot',
+  audience:    'user',
+});
+
 export const RobotWifiAddOp = defineOp({
   name:        'robot.wifi.add',
   summary:     'Give the robot a Wi-Fi network; from its setup hotspot, it leaves the hotspot to join it',

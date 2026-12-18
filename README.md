@@ -62,7 +62,8 @@ Wi-Fi set in Raspberry Pi Imager: the robot isn't there yet to open its hotspot.
 With several Wi-Fi networks saved, **Switch Wi-Fi automatically** (the robot's Network tab on drivabot.com, off by
 default) moves it to a saved network at least 20 points stronger when its own is below 40 %: only while nobody can
 drive, the link lost for 5 s or the robot asleep (a scan and a switch cut the link for seconds), 5 minutes at least
-between two moves.
+between two moves. The same tab shows the network it is on, and **Connect** moves it to another saved one at once:
+back to the one it left when it does not reach drivabot.com from the new one within a minute.
 
 | On the Pi | |
 |---|---|

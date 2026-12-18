@@ -1,7 +1,7 @@
 // DrivaBot - drivabot.com
 import { existsSync, rmSync } from 'fs';
 import {
-  implement, OpError, OpErrorCode, OpHandler, RobotConfigGetOp, RobotWifiListOp, RobotWifiRemoveOp, RobotCameraDiscoverOp, RobotCameraGetOp, RobotCameraProbeOp, RobotConfigSetOp, RobotIdentityResetOp,
+  implement, OpError, OpErrorCode, OpHandler, RobotConfigGetOp, RobotWifiConnectOp, RobotWifiListOp, RobotWifiRemoveOp, RobotCameraDiscoverOp, RobotCameraGetOp, RobotCameraProbeOp, RobotConfigSetOp, RobotIdentityResetOp,
   RobotLogsOp, RobotMaintenanceLeaveOp, RobotPairOp, RobotPinGetOp, RobotPinSetOp, RobotResetOp, RobotStatusOp, RobotWifiAddOp, RobotWifiScanOp, RobotVideoDevicesOp, RobotAudioDevicesOp, RobotCommandsListOp, RobotCommandsSetOp,
 } from '@drivabot/robot-lib';
 import { CONFIG_ENV, effectiveServerUrl, effectiveValue, LocalConfigKey, mergeConfigFiles, readConfigFiles, writeConfigFile } from '../config/config-file';
@@ -127,6 +127,21 @@ export const ROBOT_OP_HANDLERS: OpHandler<any, any>[] = [
     if (network.active) throw new OpError(OpErrorCode.InvalidInput, `The robot is connected through ${name}`, 'connect it to another network first, or it goes offline');
     await forgetNetwork(name);
     return { removed: true };
+  }),
+
+  implement(RobotWifiConnectOp, async ({ name }) => {
+    requireWifi();
+    const wifi = runningWifi();
+    if (!wifi) throw new OpError(OpErrorCode.InvalidInput, 'Only the running robot switches networks', `from drivabot.com or its local page; here, sudo nmcli connection up "${name}"`);
+    if (wifi.state.joining) throw new OpError(OpErrorCode.InvalidInput, `The robot is already joining ${wifi.state.joining}`);
+    if (await hotspotActive()) throw new OpError(OpErrorCode.InvalidInput, 'The robot runs its setup hotspot', 'add the network: it leaves the hotspot to join it');
+    const saved   = await savedNetworks();
+    const network = saved.find((n) => n.name === name);
+    if (!network) throw new OpError(OpErrorCode.InvalidInput, `No saved network named ${name}`);
+    if (network.active) throw new OpError(OpErrorCode.InvalidInput, `The robot is already connected through ${name}`);
+    // After the answer: the link this request came through drops.
+    setTimeout(() => void wifi.switchTo(name, saved.find((n) => n.active)?.name ?? null), 1_000);
+    return { status: 'switching' as const };
   }),
 
   implement(RobotWifiAddOp, async ({ ssid, password }) => {
