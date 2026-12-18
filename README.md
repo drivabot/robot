@@ -59,6 +59,10 @@ then joins yours. Through that hotspot only the Wi-Fi can be set, for 15 minutes
 reopen it), or anything with the page's PIN; unused, it steps aside every 5 minutes to try the known networks again. (A first install needs the
 Wi-Fi set in Raspberry Pi Imager: the robot isn't there yet to open its hotspot.)
 
+The Pi does not join a WPA3-only network (SAE, OWE): set the router to WPA2/WPA3, it joins in WPA2. A scan gives each
+network's security and marks those it cannot join (WPA3 only, WPA Enterprise, WEP); from the setup hotspot, adding
+one is refused.
+
 With several Wi-Fi networks saved, **Switch Wi-Fi automatically** (the robot's Network tab on drivabot.com, off by
 default) moves it to a saved network at least 20 points stronger when its own is below 40 %: only while nobody can
 drive, the link lost for 5 s or the robot asleep (a scan and a switch cut the link for seconds), 5 minutes at least

@@ -71,7 +71,7 @@ export class WifiRoamingService implements Component {
       if (!current || current.signal >= WEAK_SIGNAL) return;
       const saved  = await nm.savedSsids();
       // Strongest first
-      const better = (await nm.scan()).find((n) => n.ssid !== current.ssid && saved.has(n.ssid) && n.signal >= current.signal + BETTER_BY);
+      const better = (await nm.scan()).find((n) => n.ssid !== current.ssid && saved.has(n.ssid) && !n.unsupported && n.signal >= current.signal + BETTER_BY);
       if (!better) {
         const note = `${current.ssid} weak (${current.signal} %), no saved network clearly stronger`;
         if (note !== this.lastNote) this.log.info(`${why}: ${note}`);

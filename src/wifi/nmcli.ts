@@ -19,7 +19,28 @@ const PORTAL_CONF = '/etc/NetworkManager/dnsmasq-shared.d/drivabot-portal.conf';
 const POWERSAVE_CONF = '/etc/NetworkManager/conf.d/drivabot-wifi-powersave.conf';
 const POWERSAVE_OFF  = '[connection]\nwifi.powersave=2\n';
 
-export interface WifiNetwork { ssid: string; signal: number; secured: boolean }
+export interface WifiNetwork {
+  ssid:        string;
+  signal:      number;
+  secured:     boolean;
+  /** NetworkManager's label (`WPA2`, `WPA2 WPA3`, `WPA1 WPA2 802.1X`), empty for an open network. */
+  security:    string;
+  /** Why the robot cannot join it, null when it can. */
+  unsupported: string | null;
+}
+
+/**
+ * A network saved by the robot is WPA-PSK (`saveNetwork`). WPA3 (SAE, OWE) fails on the Pi's Wi-Fi chip: only the
+ * transition mode (`WPA2 WPA3`) works, through WPA2. 802.1X needs a login, not a passphrase; WEP is not WPA.
+ */
+export function unsupportedReason(security: string): string | null {
+  const modes = security.split(/\s+/).filter(Boolean);
+  if (modes.includes('802.1X')) return 'WPA Enterprise (802.1X): a login, not a password';
+  const wpa3 = modes.some((m) => m === 'WPA3' || m === 'OWE');
+  const wpa   = modes.some((m) => m === 'WPA1' || m === 'WPA2');
+  if (wpa3 && !wpa) return 'WPA3 only: the Raspberry Pi does not join it (set the router to WPA2/WPA3)';
+  return modes.includes('WEP') && !wpa ? 'WEP: too old, the robot saves WPA networks only' : null;
+}
 
 /** NetworkManager (Raspberry Pi OS Bookworm and later); never in a container, whose network is the host's business. */
 export function wifiManaged(): boolean {
@@ -86,7 +107,8 @@ export async function scan(): Promise<WifiNetwork[]> {
   const best = new Map<string, WifiNetwork>();
   for (const [ssid, signal, security] of out.split('\n').map(fields)) {
     if (!ssid) continue;
-    const network = { ssid, signal: Number(signal) || 0, secured: Boolean(security && security !== '--') };
+    const label   = security && security !== '--' ? security : '';
+    const network = { ssid, signal: Number(signal) || 0, secured: Boolean(label), security: label, unsupported: unsupportedReason(label) };
     if ((best.get(ssid)?.signal ?? -1) < network.signal) best.set(ssid, network);
   }
   return [...best.values()].sort((a, b) => b.signal - a.signal);

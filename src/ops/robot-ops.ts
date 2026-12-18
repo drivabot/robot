@@ -161,9 +161,13 @@ export const ROBOT_OP_HANDLERS: OpHandler<any, any>[] = [
 
   implement(RobotWifiAddOp, async ({ ssid, password }) => {
     requireWifi();
+    // From the hotspot, the networks seen before it started tell: it would leave the hotspot for a join that fails.
+    const wifi    = runningWifi();
+    const hotspot = Boolean(wifi) && await hotspotActive();
+    const seen    = hotspot ? wifi!.seen.find((n) => n.ssid === ssid) : undefined;
+    if (seen?.unsupported) throw new OpError(OpErrorCode.InvalidInput, `${ssid}: ${seen.unsupported}`);
     await saveNetwork(ssid, password);
-    const wifi = runningWifi();
-    if (!wifi || !(await hotspotActive())) return { status: 'saved' as const };
+    if (!wifi || !hotspot) return { status: 'saved' as const };
     // After the answer: the hotspot this request came through goes down.
     setTimeout(() => void wifi.join(ssid), 1_000);
     return { status: 'joining' as const };

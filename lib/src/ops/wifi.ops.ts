@@ -28,7 +28,13 @@ export const RobotWifiScanOp = defineOp({
   description: 'While it runs its setup hotspot, the networks seen just before it started (one radio: no scan meanwhile).',
   input:       z.object({}),
   output:      z.object({
-    networks: z.array(z.object({ ssid: z.string(), signal: z.number(), secured: z.boolean() })),
+    networks: z.array(z.object({
+      ssid:        z.string(),
+      signal:      z.number(),
+      secured:     z.boolean(),
+      security:    z.string().describe('NetworkManager\'s label (WPA2, WPA2 WPA3...), empty for an open network'),
+      unsupported: z.string().nullable().describe('Why the robot cannot join it (WPA3 only, 802.1X), null when it can'),
+    })),
   }),
   runsOn:   'robot',
   audience: 'user',
@@ -77,7 +83,7 @@ export const RobotWifiAddOp = defineOp({
     + 'when it is in range, the current connection untouched.',
   input: z.object({
     ssid:     z.string().min(1).max(32),
-    password: z.string().min(8).max(63).optional().describe('WPA2 / WPA3 passphrase; none for an open network'),
+    password: z.string().min(8).max(63).optional().describe('WPA2 passphrase (WPA2/WPA3 transition works, WPA3 only does not); none for an open network'),
   }),
   output:   z.object({ status: z.enum(['joining', 'saved']) }),
   runsOn:   'robot',
