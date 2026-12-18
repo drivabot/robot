@@ -10,9 +10,11 @@ import { whipOutput } from '../stream/whip';
 import { rtspOrReport, type RtspUrl } from '../camera/rtsp-url';
 import type { Component, RuntimeConfig } from '../lifecycle';
 
-// Opus at 48 kHz stereo whatever the source: what WebRTC plays (an IP camera sends 8 kHz G.711, a sound card varies).
+// Opus at 48 kHz stereo whatever the source: what WebRTC plays (an IP camera sends 8 kHz G.711, a sound card varies),
+// and ffmpeg's WHIP muxer only sends stereo (mono: `Not yet implemented`). 32 kbit/s: a robot's microphone, or an IP
+// camera's, is mono, its two channels the same, which Opus codes as one (mid/side); 64 only doubled the bitrate.
 const publish = (filter: string, whipUrl: string, token: string) =>
-  ['-af', filter, '-ar', '48000', '-ac', '2', '-c:a', 'libopus', '-b:a', '64k', '-application', 'lowdelay',
+  ['-af', filter, '-ar', '48000', '-ac', '2', '-c:a', 'libopus', '-b:a', '32k', '-application', 'lowdelay',
     ...whipOutput(whipUrl, token)];
 
 // Timestamps counted in samples: ALSA stamps them with the wall clock, and a Pi has no RTC, so the network time setting
