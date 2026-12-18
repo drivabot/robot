@@ -20,8 +20,12 @@ export interface StreamSpec {
   source?: { bin: string; args: string[] };
   /** ffmpeg arguments, `-nostats -progress pipe:1` first: the stall watchdog reads that output. */
   ffmpegArgs: string[];
-  /** Output lines that name the problem better than a stall: reported as it, until frames flow again. */
-  problems?: { line: RegExp; problem: string }[];
+  /**
+   * Output lines that name the problem better than a stall: reported as it, until frames flow again. A function
+   * reads the matched line, `null` when it is fine after all. `stop`: the stream ends there, not relaunched (a
+   * relaunch would only fail the same way), until it is started again.
+   */
+  problems?: { line: RegExp; problem: string | ((match: RegExpMatchArray) => string | null); stop?: boolean }[];
 }
 
 /** One launch: the processes of the pipeline, all killed together, any exit ending it. */
@@ -124,8 +128,13 @@ export class FfmpegStream {
         for (const line of data.toString().split('\n')) {
           const t = line.trim();
           if (t && !/^#\d+/.test(t)) this.log.info(`[${name}] ${redactUrlCredentials(t)}`);
-          const known = spec.problems?.find((p) => p.line.test(t));
-          if (known && this.run === run) this.report(known.problem);
+          for (const known of spec.problems ?? []) {
+            const match = t.match(known.line);
+            const problem = match && (typeof known.problem === 'string' ? known.problem : known.problem(match));
+            if (!problem || this.run !== run) continue;
+            this.report(problem);
+            if (known.stop) this.onEnd(run, problem, false);
+          }
         }
       });
       proc.on('close', (code, signal) => this.onEnd(run, `${name} exited (${signal ?? `code ${code}`})`));

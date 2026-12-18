@@ -54,14 +54,29 @@ export type AudioConfig = z.infer<typeof AudioConfigSchema>;
 export const VideoSourceSchema = z.enum(['rpicam', 'rtsp']);
 export type VideoSource = z.infer<typeof VideoSourceSchema>;
 
-// The camera modes of the Pi cameras' common sensors (OV5647, IMX219): another size is cropped or scaled by the ISP.
-export const RPICAM_RESOLUTIONS = ['640x480', '1296x972', '1920x1080'] as const;
-export const USB_RESOLUTIONS     = ['640x480', '1280x720', '1920x1080'] as const;
+export const USB_RESOLUTIONS = ['640x480', '1280x720', '1920x1080'] as const;
+
+// The largest picture a robot streams, 1080p: beyond it the Wi-Fi saturates and the viewers' browsers struggle, for
+// nothing seen on a phone. An IP camera above it is refused (its stream is copied, a Pi can't scale it down).
+export const MAX_VIDEO_WIDTH  = 1920;
+export const MAX_VIDEO_PIXELS = 1920 * 1080;
+
+// A Pi camera streams at 30 fps, at one of 3 presets the owner picks from the robot's network: its size grows with
+// its bitrate, all at ~0.16 bits per pixel, which keeps the Pi's Baseline H.264 clean when the robot moves (1024x768
+// still broke into blocks at 0.085 to 0.1; 1296x972 left out, 6 Mbit/s at that rate). Every size is scaled from the
+// sensor's 1296x972 (the OV5647's full field binned, the IMX219 scaled): the same field.
+export const VIDEO_QUALITIES = ['low', 'standard', 'high'] as const;
+export type VideoQuality = typeof VIDEO_QUALITIES[number];
+export const RPICAM_FPS = 30;
+export const RPICAM_PRESETS: Record<VideoQuality, { width: number; height: number; bitrate: number }> = {
+  low:      { width: 640,  height: 480, bitrate: 1_500_000 },
+  standard: { width: 800,  height: 600, bitrate: 2_300_000 },
+  high:     { width: 1024, height: 768, bitrate: 3_800_000 },
+};
 
 const sourceBase = {
   id:    z.string().regex(/^[a-z0-9-]{1,32}$/),
   name:  z.string().trim().min(1).max(32),
-  fps:   z.number().int().min(1).max(60).optional(),
   // Flips the viewers apply (a camera mounted the other way): the robot streams the picture as it comes, so two
   // sources that differ only by them switch without a restart.
   hflip: z.boolean().optional(),
@@ -76,14 +91,16 @@ const sourceBase = {
 export const VideoSourceDefSchema = z.discriminatedUnion('kind', [
   z.object({
     ...sourceBase, kind: z.literal('rpicam'),
-    camera:     z.number().int().min(0).max(7).optional(),
-    resolution: z.enum(RPICAM_RESOLUTIONS).optional(),
+    camera:  z.number().int().min(0).max(7).optional(),
+    // Absent: standard.
+    quality: z.enum(VIDEO_QUALITIES).optional(),
   }),
   z.object({
     ...sourceBase, kind: z.literal('usb'),
     // A V4L2 capture device: the robot opens nothing else whatever it is sent.
     device:     z.string().regex(/^\/dev\/video\d{1,3}$/),
     resolution: z.enum(USB_RESOLUTIONS).optional(),
+    fps:        z.number().int().min(1).max(60).optional(),
   }),
   z.object({ ...sourceBase, kind: z.literal('rtsp') }),
   // `command`: one of the robot's own commands (`robot.commands.set`), named only: its text never leaves the robot.

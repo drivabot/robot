@@ -1,5 +1,5 @@
 // DrivaBot - drivabot.com
-import type { VideoSourceDef } from '@drivabot/robot-lib';
+import { MAX_VIDEO_PIXELS, MAX_VIDEO_WIDTH, RPICAM_FPS, RPICAM_PRESETS, type VideoSourceDef } from '@drivabot/robot-lib';
 import type { StreamSpec } from '../stream/ffmpeg-stream';
 import { rtspInput } from '../stream/rtsp';
 import { whipOutput } from '../stream/whip';
@@ -7,9 +7,10 @@ import { whipOutput } from '../stream/whip';
 type Def<K extends VideoSourceDef['kind']> = Extract<VideoSourceDef, { kind: K }>;
 
 const DEFAULT_FPS = 30;
-// A keyframe every 0.5 s: a new viewer can only start decoding on one (rpicam does not make one on demand).
-const keyframeInterval = (fps: number) => String(Math.max(1, Math.round(fps / 2)));
-const size = (resolution: string) => resolution.split('x') as [string, string];
+// A keyframe every second: a new viewer can only start decoding on one, and a lost packet's damage lasts until the
+// next (rpicam does not make one on demand). Every 0.5 s they took 40 % of a 2 Mbit/s stream (47 KB against 5.6 KB
+// for the other frames), which left too little for motion: the picture broke into blocks when the robot moved.
+const keyframeInterval = (fps: number) => String(Math.max(1, Math.round(fps)));
 
 const publish = (whipUrl: string, token: string) =>
   ['-c:v', 'copy', '-map', '0:v:0', '-bsf:v', 'extract_extradata', ...whipOutput(whipUrl, token)];
@@ -41,13 +42,13 @@ const RPICAM_PROBLEMS = [
 ];
 
 export function rpicamSpec(def: Def<'rpicam'>, whipUrl: string, token: string): StreamSpec {
-  const fps = def.fps ?? DEFAULT_FPS;
-  const [width, height] = size(def.resolution ?? '1296x972');
+  const fps = RPICAM_FPS;
+  const { width, height, bitrate } = RPICAM_PRESETS[def.quality ?? 'standard'];
   return {
     source: {
       bin: 'rpicam-vid',
-      args: ['-t', '0', '--camera', String(def.camera ?? 0), '--codec', 'h264', '--width', width, '--height', height,
-        '--framerate', String(fps), '--bitrate', '3000000', '--low-latency', '--profile', 'baseline', '--inline',
+      args: ['-t', '0', '--camera', String(def.camera ?? 0), '--codec', 'h264', '--width', String(width), '--height', String(height),
+        '--framerate', String(fps), '--bitrate', String(bitrate), '--low-latency', '--profile', 'baseline', '--inline',
         '--intra', keyframeInterval(fps), '--flush', '--nopreview', '--buffer-count', '4', ...noPlugins, '-o', '-'],
     },
     ffmpegArgs: pipedH264(fps, whipUrl, token),
@@ -63,9 +64,19 @@ export function usbSpec(def: Def<'usb'>, whipUrl: string, token: string): Stream
   };
 }
 
-// Copied as is: the camera's H.264 (WebRTC has no H.265) and its keyframe interval, which only the camera sets.
+// ffmpeg's line for the camera's stream: `Stream #0:0: Video: h264 (Main), yuvj420p(pc, bt709, progressive), 2560x1440 ...`.
+const RTSP_PROBLEMS: StreamSpec['problems'] = [{
+  line: /Stream #\d+:\d+.*: Video: .*?\b(\d{2,5})x(\d{2,5})\b/,
+  problem: ([, w, h]) => Number(w) > MAX_VIDEO_WIDTH || Number(w) * Number(h) > MAX_VIDEO_PIXELS
+    ? `The IP camera sends ${w}x${h}, above 1080p: choose a stream of 1920x1080 or less in its settings (often its second stream)`
+    : null,
+  stop: true,
+}];
+
+// Copied as is: the camera's H.264 (WebRTC has no H.265) and its keyframe interval, which only the camera sets. Its
+// size too: one above 1080p is refused, not scaled down (beyond a Pi's means).
 export function rtspSpec(rtspUrl: string, whipUrl: string, token: string): StreamSpec {
-  return { ffmpegArgs: ['-nostats', '-progress', 'pipe:1', ...rtspInput(rtspUrl), ...publish(whipUrl, token)] };
+  return { ffmpegArgs: ['-nostats', '-progress', 'pipe:1', ...rtspInput(rtspUrl), ...publish(whipUrl, token)], problems: RTSP_PROBLEMS };
 }
 
 // A mock robot's sources, told apart when switching between them.
