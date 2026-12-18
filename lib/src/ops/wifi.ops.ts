@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { defineOp } from './op';
 
 /** The one NetworkManager picks first at boot or after a drop first: the highest `autoconnect-priority`. */
-export const SavedWifiSchema = z.array(z.object({ name: z.string(), active: z.boolean(), priority: z.number() }));
+export const SavedWifiSchema = z.array(z.object({
+  name:     z.string().describe('The connection, what the ops take: Raspberry Pi Imager\'s is `preconfigured`'),
+  ssid:     z.string().describe('The network it joins'),
+  active:   z.boolean(),
+  priority: z.number(),
+}));
 
 /** null: the system's Wi-Fi is not the robot's (no NetworkManager, a container). */
 export const WifiStateSchema = z.object({

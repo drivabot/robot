@@ -153,18 +153,22 @@ export async function connectedWifi(): Promise<{ ssid: string; signal: number } 
   return ssid && !(await hotspotActive()) ? { ssid, signal: Number(signal) || 0 } : null;
 }
 
-export interface SavedNetwork { name: string; active: boolean; priority: number }
+/** `name`: the connection, what the ops take; `ssid`: the network it joins, what a person knows it by. */
+export interface SavedNetwork { name: string; ssid: string; active: boolean; priority: number }
 
 /**
- * The Wi-Fi connections NetworkManager keeps (the hotspot aside), by name: Raspberry Pi Imager's is `preconfigured`.
- * The one it picks first at boot or after a drop first (highest `autoconnect-priority`).
+ * The Wi-Fi connections NetworkManager keeps (the hotspot aside). A name may differ from its SSID: Raspberry Pi Imager's
+ * is `preconfigured`. The one it picks first at boot or after a drop first (highest `autoconnect-priority`).
  */
 export async function savedNetworks(): Promise<SavedNetwork[]> {
   const { out } = await nmcli(['-t', '-f', 'NAME,TYPE,ACTIVE,AUTOCONNECT-PRIORITY', 'connection', 'show']);
-  return out.split('\n').filter(Boolean).map(fields)
-    .filter(([name, type]) => name !== HOTSPOT_CONNECTION && type === '802-11-wireless')
-    .map(([name, , active, priority]) => ({ name: name!, active: active === 'yes', priority: Number(priority) || 0 }))
-    .sort((a, b) => b.priority - a.priority);
+  const saved = out.split('\n').filter(Boolean).map(fields)
+    .filter(([name, type]) => name !== HOTSPOT_CONNECTION && type === '802-11-wireless');
+  const networks = await Promise.all(saved.map(async ([name, , active, priority]) => {
+    const { ok, out: ssid } = await nmcli(['-g', '802-11-wireless.ssid', 'connection', 'show', name!]);
+    return { name: name!, ssid: (ok && fields(ssid.trim())[0]) || name!, active: active === 'yes', priority: Number(priority) || 0 };
+  }));
+  return networks.sort((a, b) => b.priority - a.priority);
 }
 
 /** Only for NetworkManager's own choice (boot, a drop): the connection in use stays up. */
@@ -173,14 +177,10 @@ export async function setPriority(name: string, priority: number): Promise<void>
   if (!ok) throw new Error(err.trim());
 }
 
-/** The saved Wi-Fi connections by the SSID they join (a name may differ from it: Imager's `preconfigured`). */
+/** The saved Wi-Fi connections by the SSID they join, the one tried first for an SSID saved twice. */
 export async function savedSsids(): Promise<Map<string, string>> {
   const bySsid = new Map<string, string>();
-  for (const { name } of await savedNetworks()) {
-    const { ok, out } = await nmcli(['-g', '802-11-wireless.ssid', 'connection', 'show', name]);
-    const ssid = fields(out.trim())[0];
-    if (ok && ssid && !bySsid.has(ssid)) bySsid.set(ssid, name);
-  }
+  for (const { name, ssid } of await savedNetworks()) if (!bySsid.has(ssid)) bySsid.set(ssid, name);
   return bySsid;
 }
 
