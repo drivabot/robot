@@ -21,10 +21,18 @@ jobs:
     with:
       tag: ${{ github.event.release.tag_name || inputs.tag }}
 
-  # Last: a robot picks a release once it has robot.tar.gz, by then with its ffmpeg. A failed ffmpeg build still
-  # releases (robots keep the ffmpeg they have).
+  # The UDP control channel's native module for a 32-bit Pi (node-datachannel.yml).
+  node-datachannel:
+    uses: ./.github/workflows/node-datachannel.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ github.event.release.tag_name || inputs.tag }}
+
+  # Last: a robot picks a release once it has robot.tar.gz, by then with its ffmpeg and node-datachannel. A failed build
+  # of either still releases (robots keep the ffmpeg they have; a 32-bit Pi without the module drives over the socket).
   assets:
-    needs: ffmpeg
+    needs: [ffmpeg, node-datachannel]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:

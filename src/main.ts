@@ -14,6 +14,7 @@ import { HealthRegistry } from './health/health.registry';
 import { ControlService } from './control/control.service';
 import { RadioPowerService } from './wifi/radio-power.service';
 import { ControlLinkService } from './rtc/control-link.service';
+import { closeControlPeers } from './rtc/control-peer';
 import { PtzService } from './ptz/ptz.service';
 import { OnvifCamera } from './camera/onvif-camera';
 import { RtspUrl } from './camera/rtsp-url';
@@ -98,6 +99,8 @@ async function shutdown(reason: string, then: 'exit' | 'reboot' = 'exit', code =
   const timeout = setTimeout(() => { log.error('Shutdown timed out, exiting'); process.exit(1); }, SHUTDOWN_TIMEOUT_MS);
   await state.request('asleep', 'shutdown');
   socket.close();
+  // Its native threads, if any: the channel closed with the socket
+  closeControlPeers();
   pairing.close();
   localPage.stop();
   maintenance.stop();

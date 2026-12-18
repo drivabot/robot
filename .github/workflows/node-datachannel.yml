@@ -1,0 +1,76 @@
+name: node-datachannel
+
+# The UDP control channel's native module for a 32-bit Pi (armv7l), which node-datachannel's npm package ships no
+# build for (docker/node-datachannel.Dockerfile), installed by `drivabot update` from each robot release. Cached under
+# a hash of what builds it (that Dockerfile, the version package.json pins): a release whose hash is cached attaches it
+# without building. A release runs on its tag, which only sees the caches of main: a push there changing them builds it
+# ahead. Under QEMU: long when cold, as ffmpeg's armv7l.
+on:
+  push:
+    branches: [main]
+    paths: [docker/node-datachannel.Dockerfile, package.json, .github/workflows/node-datachannel.yml]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'The robot release to attach it to'
+        type: string
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Robot release only
+        if: env.TAG != ''
+        run: |
+          case "$TAG" in robot@*) ;; *) echo "Not a robot release: $TAG"; exit 1 ;; esac
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+
+      - name: Inputs hash
+        id: inputs
+        run: |
+          version=$(node -p 'require("./package.json").optionalDependencies["node-datachannel"]')
+          hash=$({ cat docker/node-datachannel.Dockerfile; echo "$version"; } | sha256sum | cut -c1-16)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: out/node_datachannel.node
+          key: node-datachannel-armv7l-${{ steps.inputs.outputs.hash }}
+
+      - uses: docker/setup-qemu-action@v3
+        if: steps.cache.outputs.cache-hit != 'true'
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.cache.outputs.cache-hit != 'true'
+
+      - uses: docker/build-push-action@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          context: .
+          file: docker/node-datachannel.Dockerfile
+          target: bin
+          platforms: linux/arm/v7
+          build-args: NDC_VERSION=${{ steps.inputs.outputs.version }}
+          outputs: type=local,dest=out
+          cache-from: type=gha,scope=node-datachannel-armv7l
+          cache-to: type=gha,mode=max,scope=node-datachannel-armv7l
+
+      # The checksum is the module's: `drivabot update` compares it to the installed one before downloading.
+      - name: Attach to the release
+        if: env.TAG != ''
+        run: |
+          gzip -9 -c out/node_datachannel.node > node-datachannel-armv7l.gz
+          sha256sum out/node_datachannel.node | cut -d' ' -f1 > node-datachannel-armv7l.sha256
+          gh release upload "$TAG" node-datachannel-armv7l.gz node-datachannel-armv7l.sha256 --clobber

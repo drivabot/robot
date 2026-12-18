@@ -98,6 +98,7 @@ install_release() { # <version>: downloads and installs its native modules, the 
     mkdir -p "$tmp/node_modules" && printf '%s' "$key" > "$tmp/node_modules/$NATIVE_STAMP" || return 1
   fi
   install_ffmpeg "$1" "$tmp" || return 1
+  install_datachannel "$1" "$tmp" || return 1
   mv "$tmp" "$dir"
 }
 
@@ -119,6 +120,26 @@ install_ffmpeg() { # <version> <release dir>
     [ "$(sha256sum "$2/ffmpeg-whip" | cut -d' ' -f1)" = "$sum" ] || { echo "ffmpeg-whip: checksum mismatch" >&2; return 1; }
     chmod 755 "$2/ffmpeg-whip" || return 1
   fi
+}
+
+# The UDP control channel's native module on a 32-bit Pi, which node-datachannel's npm package ships no build for: ours,
+# attached to each release (docker/node-datachannel.Dockerfile, node-datachannel.yml), where npm left the package. Its
+# checksum already there (native modules reused): kept. A release without it: the control frames go on the socket.
+install_datachannel() { # <version> <release dir>
+  [ "$RUNTIME" = docker ] && return 0
+  [ "$(uname -m)" = armv7l ] || return 0
+  local dir="$2/node_modules/node-datachannel/build/Release" sum
+  [ -d "$2/node_modules/node-datachannel" ] || { step "node-datachannel not installed: control frames on the socket"; return 0; }
+  sum="$(curl -fsSL "$(asset_url "$1" node-datachannel-armv7l.sha256)")" \
+    || { step "No node-datachannel for armv7l in $1: control frames on the socket"; return 0; }
+  if [ -f "$dir/node_datachannel.node" ] && [ "$(sha256sum "$dir/node_datachannel.node" | cut -d' ' -f1)" = "$sum" ]; then
+    step "node-datachannel unchanged: reused"
+    return 0
+  fi
+  step "Downloading node-datachannel for armv7l"
+  mkdir -p "$dir" || return 1
+  curl -fsSL "$(asset_url "$1" node-datachannel-armv7l.gz)" | gunzip > "$dir/node_datachannel.node" || return 1
+  [ "$(sha256sum "$dir/node_datachannel.node" | cut -d' ' -f1)" = "$sum" ] || { echo "node-datachannel: checksum mismatch" >&2; return 1; }
 }
 
 NATIVE_STAMP=.drivabot-native

@@ -4,7 +4,7 @@
 // Skips gracefully if Pi is offline.
 // Usage: node scripts/remote-deploy-dist.mjs  (or: pnpm deploy:dist)
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isPiOnline, ssh, scp, syncDir, remote, writeRobotConfig, ROBOT_DIR, PI_DIR } from './pi.mjs';
 import { enterDevMode } from './pi-mode.mjs';
@@ -24,7 +24,6 @@ const hasNodeModules = await ssh(`[ -d ${PI_DIR}/node_modules ]`, { silent: true
 const depsHash = createHash('sha256')
   .update(readFileSync(join(ROBOT_DIR, 'package.json'))).update(readFileSync(join(ROBOT_DIR, 'pnpm-lock.yaml')))
   .update(readFileSync(join(ROBOT_DIR, 'lib', 'package.json')));
-for (const file of readdirSync(join(ROBOT_DIR, 'patches'))) depsHash.update(readFileSync(join(ROBOT_DIR, 'patches', file)));
 const depsDigest = depsHash.digest('hex');
 const installedHash = hasNodeModules
   ? (await ssh(`cat ${PI_DIR}/.deps-hash 2>/dev/null || true`, { capture: true }).catch(() => '')).trim()
@@ -38,9 +37,8 @@ if (!hasNodeModules || installedHash !== depsDigest) {
     join(ROBOT_DIR, 'pnpm-workspace.yaml'),
     remote(`${PI_DIR}/`),
   ]);
-  await ssh(`mkdir -p ${PI_DIR}/lib ${PI_DIR}/patches`);
+  await ssh(`mkdir -p ${PI_DIR}/lib`);
   await scp([join(ROBOT_DIR, 'lib', 'package.json'), remote(`${PI_DIR}/lib/`)]);
-  await scp([...readdirSync(join(ROBOT_DIR, 'patches')).map((file) => join(ROBOT_DIR, 'patches', file)), remote(`${PI_DIR}/patches/`)]);
 
   console.log('==> Installing dependencies on Pi...');
   await ssh(
