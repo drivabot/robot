@@ -1,7 +1,7 @@
 // DrivaBot - drivabot.com
 import { existsSync, rmSync } from 'fs';
 import {
-  implement, OpError, OpErrorCode, OpHandler, RobotConfigGetOp, RobotWifiConnectOp, RobotWifiListOp, RobotWifiRemoveOp, RobotCameraDiscoverOp, RobotCameraGetOp, RobotCameraProbeOp, RobotConfigSetOp, RobotIdentityResetOp,
+  implement, OpError, OpErrorCode, OpHandler, RobotConfigGetOp, RobotWifiConnectOp, RobotWifiListOp, RobotWifiMoveOp, RobotWifiRemoveOp, RobotCameraDiscoverOp, RobotCameraGetOp, RobotCameraProbeOp, RobotConfigSetOp, RobotIdentityResetOp,
   RobotLogsOp, RobotMaintenanceLeaveOp, RobotPairOp, RobotPinGetOp, RobotPinSetOp, RobotResetOp, RobotStatusOp, RobotWifiAddOp, RobotWifiScanOp, RobotVideoDevicesOp, RobotAudioDevicesOp, RobotCommandsListOp, RobotCommandsSetOp,
 } from '@drivabot/robot-lib';
 import { CONFIG_ENV, effectiveServerUrl, effectiveValue, LocalConfigKey, mergeConfigFiles, readConfigFiles, writeConfigFile } from '../config/config-file';
@@ -14,7 +14,7 @@ import { readCommands, writeCommand } from '../video/commands-file';
 import { clearMarker } from '../maintenance/maintenance-files';
 import { runningMaintenance } from '../maintenance/maintenance.service';
 import { runningWifi } from '../wifi/wifi.service';
-import { connectedWifi, forgetNetwork, hotspotActive, savedNetworks, saveNetwork, scan, wifiManaged } from '../wifi/nmcli';
+import { connectedWifi, forgetNetwork, hotspotActive, savedNetworks, saveNetwork, scan, setPriority, wifiManaged } from '../wifi/nmcli';
 import { probeCamera } from '../camera/camera-probe';
 import { discoverCameras } from '../camera/ws-discovery';
 import { videoDevices } from '../video/video-devices';
@@ -127,6 +127,21 @@ export const ROBOT_OP_HANDLERS: OpHandler<any, any>[] = [
     if (network.active) throw new OpError(OpErrorCode.InvalidInput, `The robot is connected through ${name}`, 'connect it to another network first, or it goes offline');
     await forgetNetwork(name);
     return { removed: true };
+  }),
+
+  implement(RobotWifiMoveOp, async ({ name, position }) => {
+    requireWifi();
+    const saved = await savedNetworks();
+    const index = saved.findIndex((n) => n.name === name);
+    if (index < 0) throw new OpError(OpErrorCode.InvalidInput, `No saved network named ${name}`);
+    const order = saved.filter((n) => n.name !== name);
+    order.splice(Math.min(position, saved.length) - 1, 0, saved[index]!);
+    // 10 apart, the last at 10: the priority a network added later gets, so it ties with the last.
+    for (const [i, network] of order.entries()) {
+      const priority = (order.length - i) * 10;
+      if (network.priority !== priority) await setPriority(network.name, priority);
+    }
+    return { saved: await savedNetworks() };
   }),
 
   implement(RobotWifiConnectOp, async ({ name }) => {

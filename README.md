@@ -63,7 +63,8 @@ With several Wi-Fi networks saved, **Switch Wi-Fi automatically** (the robot's N
 default) moves it to a saved network at least 20 points stronger when its own is below 40 %: only while nobody can
 drive, the link lost for 5 s or the robot asleep (a scan and a switch cut the link for seconds), 5 minutes at least
 between two moves. The same tab shows the network it is on, and **Connect** moves it to another saved one at once:
-back to the one it left when it does not reach drivabot.com from the new one within a minute.
+back to the one it left when it does not reach drivabot.com from the new one within a minute. Its arrows set the order
+the robot tries its saved networks in at boot or after a drop (NetworkManager's priorities), the connection in use kept.
 
 | On the Pi | |
 |---|---|
@@ -74,7 +75,7 @@ back to the one it left when it does not reach drivabot.com from the new one wit
 | `drivabot config get` / `camera get` / `wifi list` / `pin get` | The local config as it stands, or one part of it (camera passwords masked, Wi-Fi networks by name), also readable from drivabot.com on request |
 | `sudo drivabot config set --rtsp-url … --onvif …` | Change the local config (applied on the next start) |
 | `sudo drivabot commands set --name temp --command "vcgencmd measure_temp"` / `commands list` | A command a terminal video source may run (through the shell; empty `--command` removes it). Set on the robot only, never from drivabot.com, which sees its name alone |
-| `sudo drivabot wifi scan` / `wifi add --ssid … --password …` / `wifi remove --name …` | Networks in range, add one (joined when in range), forget a saved one (never the one in use) |
+| `sudo drivabot wifi scan` / `wifi add --ssid … --password …` / `wifi remove --name …` / `wifi move --name … --position …` | Networks in range, add one (joined when in range), forget a saved one (never the one in use), set the order it tries them in |
 | `drivabot help` / `drivabot <command> --help` | Every command and its options; `--json` on any of them for scripts |
 
 #### Maintenance

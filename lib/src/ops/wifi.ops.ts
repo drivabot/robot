@@ -2,10 +2,13 @@
 import { z } from 'zod';
 import { defineOp } from './op';
 
+/** The one NetworkManager picks first at boot or after a drop first: the highest `autoconnect-priority`. */
+export const SavedWifiSchema = z.array(z.object({ name: z.string(), active: z.boolean(), priority: z.number() }));
+
 /** null: the system's Wi-Fi is not the robot's (no NetworkManager, a container). */
 export const WifiStateSchema = z.object({
   connected: z.object({ ssid: z.string(), signal: z.number() }).nullable(),
-  saved:     z.array(z.object({ name: z.string(), active: z.boolean() })),
+  saved:     SavedWifiSchema,
 }).nullable();
 
 export const RobotWifiListOp = defineOp({
@@ -40,6 +43,20 @@ export const RobotWifiRemoveOp = defineOp({
   output:      z.object({ removed: z.boolean() }),
   runsOn:      'robot',
   audience:    'user',
+});
+
+export const RobotWifiMoveOp = defineOp({
+  name:        'robot.wifi.move',
+  summary:     'Set the order the robot tries its saved Wi-Fi networks in',
+  description: 'Position 1: the one NetworkManager picks first at boot or after a drop, when several are in range. The saved '
+    + 'networks get priorities 10 apart in that order. The connection in use stays: robot.wifi.connect moves it now.',
+  input: z.object({
+    name:     z.string().min(1).max(64).describe('The saved network, as robot.wifi.list lists it'),
+    position: z.number().int().min(1).max(100).describe('1: tried first'),
+  }),
+  output:   z.object({ saved: SavedWifiSchema }),
+  runsOn:   'robot',
+  audience: 'user',
 });
 
 export const RobotWifiConnectOp = defineOp({

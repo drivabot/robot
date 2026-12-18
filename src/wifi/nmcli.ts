@@ -131,12 +131,24 @@ export async function connectedWifi(): Promise<{ ssid: string; signal: number } 
   return ssid && !(await hotspotActive()) ? { ssid, signal: Number(signal) || 0 } : null;
 }
 
-/** The Wi-Fi connections NetworkManager keeps (the hotspot aside), by name: Raspberry Pi Imager's is `preconfigured`. */
-export async function savedNetworks(): Promise<{ name: string; active: boolean }[]> {
-  const { out } = await nmcli(['-t', '-f', 'NAME,TYPE,ACTIVE', 'connection', 'show']);
+export interface SavedNetwork { name: string; active: boolean; priority: number }
+
+/**
+ * The Wi-Fi connections NetworkManager keeps (the hotspot aside), by name: Raspberry Pi Imager's is `preconfigured`.
+ * The one it picks first at boot or after a drop first (highest `autoconnect-priority`).
+ */
+export async function savedNetworks(): Promise<SavedNetwork[]> {
+  const { out } = await nmcli(['-t', '-f', 'NAME,TYPE,ACTIVE,AUTOCONNECT-PRIORITY', 'connection', 'show']);
   return out.split('\n').filter(Boolean).map(fields)
     .filter(([name, type]) => name !== HOTSPOT_CONNECTION && type === '802-11-wireless')
-    .map(([name, , active]) => ({ name: name!, active: active === 'yes' }));
+    .map(([name, , active, priority]) => ({ name: name!, active: active === 'yes', priority: Number(priority) || 0 }))
+    .sort((a, b) => b.priority - a.priority);
+}
+
+/** Only for NetworkManager's own choice (boot, a drop): the connection in use stays up. */
+export async function setPriority(name: string, priority: number): Promise<void> {
+  const { ok, err } = await nmcli(['connection', 'modify', name, 'connection.autoconnect-priority', String(priority)]);
+  if (!ok) throw new Error(err.trim());
 }
 
 /** The saved Wi-Fi connections by the SSID they join (a name may differ from it: Imager's `preconfigured`). */

@@ -3,7 +3,7 @@ import type { Op } from './op';
 import { RobotConfigGetOp, RobotConfigSetOp, RobotStatusOp } from './robot.ops';
 import { RobotCameraDiscoverOp, RobotCameraGetOp, RobotCameraProbeOp } from './camera.ops';
 import { RobotIdentityResetOp, RobotLogsOp, RobotMaintenanceLeaveOp, RobotResetOp } from './maintenance.ops';
-import { RobotWifiAddOp, RobotWifiConnectOp, RobotWifiListOp, RobotWifiRemoveOp, RobotWifiScanOp } from './wifi.ops';
+import { RobotWifiAddOp, RobotWifiConnectOp, RobotWifiListOp, RobotWifiMoveOp, RobotWifiRemoveOp, RobotWifiScanOp } from './wifi.ops';
 import { RobotPinGetOp, RobotPinSetOp } from './pin.ops';
 import { RobotPairOp } from './pairing.ops';
 import { RobotVideoDevicesOp } from './video.ops';
@@ -27,7 +27,7 @@ export * from './commands.ops';
 export const OPS: readonly Op<any, any>[] = [
   RobotStatusOp, RobotPairOp, RobotConfigGetOp, RobotConfigSetOp, RobotCameraGetOp, RobotCameraProbeOp, RobotCameraDiscoverOp,
   RobotMaintenanceLeaveOp, RobotIdentityResetOp, RobotResetOp, RobotLogsOp, RobotWifiListOp, RobotWifiScanOp, RobotWifiAddOp,
-  RobotWifiRemoveOp, RobotWifiConnectOp, RobotPinGetOp, RobotPinSetOp, RobotVideoDevicesOp, RobotAudioDevicesOp, RobotCommandsListOp, RobotCommandsSetOp,
+  RobotWifiRemoveOp, RobotWifiConnectOp, RobotWifiMoveOp, RobotPinGetOp, RobotPinSetOp, RobotVideoDevicesOp, RobotAudioDevicesOp, RobotCommandsListOp, RobotCommandsSetOp,
 ];
 
 const names = OPS.map((op) => op.name);
