@@ -71,18 +71,22 @@ export class WifiRoamingService implements Component {
       // Not connected: NetworkManager is already joining one of its saved networks.
       const current = await nm.connectedWifi();
       if (!current || current.signal >= WEAK_SIGNAL) return;
-      const saved  = await nm.savedSsids();
+      const saved   = await nm.savedSsids();
+      const started = monotonicMs();
+      const found   = await nm.scan();
+      // How long the radio was busy: the link it serves waits meanwhile.
+      const scanned = `scan ${((monotonicMs() - started) / 1000).toFixed(1)} s`;
       // Strongest first
-      const better = (await nm.scan()).find((n) => n.ssid !== current.ssid && saved.has(n.ssid) && !n.unsupported && n.signal >= current.signal + BETTER_BY);
+      const better = found.find((n) => n.ssid !== current.ssid && saved.has(n.ssid) && !n.unsupported && n.signal >= current.signal + BETTER_BY);
       if (!better) {
         const note = `${current.ssid} weak (${current.signal} %), no saved network clearly stronger`;
-        if (note !== this.lastNote) this.log.info(`${why}: ${note}`);
+        if (note !== this.lastNote) this.log.info(`${why}: ${note} (${scanned})`);
         this.lastNote = note;
         return;
       }
       this.lastNote     = '';
       this.lastSwitchAt = monotonicMs();
-      this.log.info(`${why}: leaving ${current.ssid} (${current.signal} %) for ${better.ssid} (${better.signal} %)`);
+      this.log.info(`${why}: leaving ${current.ssid} (${current.signal} %) for ${better.ssid} (${better.signal} %) (${scanned})`);
       const { ok, error } = await nm.join(saved.get(better.ssid)!);
       if (ok) this.log.info(`Joined ${better.ssid}`);
       else this.log.warn(`Could not join ${better.ssid}: ${error} (NetworkManager falls back on its saved networks)`);
