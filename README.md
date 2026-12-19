@@ -59,6 +59,19 @@ then joins yours. Through that hotspot only the Wi-Fi can be set, for 15 minutes
 reopen it), or anything with the page's PIN; unused, it steps aside every 5 minutes to try the known networks again. (A first install needs the
 Wi-Fi set in Raspberry Pi Imager: the robot isn't there yet to open its hotspot.)
 
+The Pi does not join a WPA3-only network (SAE, OWE): set the router to WPA2/WPA3, it joins in WPA2. A scan gives each
+network's security and marks those it cannot join (WPA3 only, WPA Enterprise, WEP); from the setup hotspot, adding
+one is refused.
+
+With several Wi-Fi networks saved, **Switch Wi-Fi automatically** (the robot's Network tab on drivabot.com, both off
+by default) moves it to a saved network at least 20 points stronger when its own is below 40 %: only while nobody can
+drive (a scan and a switch cut the link for seconds), at the moments turned on, **when the link is lost** (for 5 s)
+and **while asleep** (every 2 minutes), 5 minutes at least between two moves. Another access point of the same network
+counts too unless **Same network too** is off (the router's other band, a mesh node): Raspberry Pi OS turns the Wi-Fi
+chip's own roaming off, so it holds on to a weak one. The same tab shows the network it is on, and **Connect** moves it to another saved one at once:
+back to the one it left when it does not reach drivabot.com from the new one within a minute. Its arrows set the order
+the robot tries its saved networks in at boot or after a drop (NetworkManager's priorities), the connection in use kept.
+
 | On the Pi | |
 |---|---|
 | `sudo drivabot pair` / `pair dbk_…` | Its code and link to add it to an account (or the account it is in); with a key from drivabot.com, joins that account at once |
@@ -68,7 +81,7 @@ Wi-Fi set in Raspberry Pi Imager: the robot isn't there yet to open its hotspot.
 | `drivabot config get` / `camera get` / `wifi list` / `pin get` | The local config as it stands, or one part of it (camera passwords masked, Wi-Fi networks by name), also readable from drivabot.com on request |
 | `sudo drivabot config set --rtsp-url … --onvif …` | Change the local config (applied on the next start) |
 | `sudo drivabot commands set --name temp --command "vcgencmd measure_temp"` / `commands list` | A command a terminal video source may run (through the shell; empty `--command` removes it). Set on the robot only, never from drivabot.com, which sees its name alone |
-| `sudo drivabot wifi scan` / `wifi add --ssid … --password …` / `wifi remove --name …` | Networks in range, add one (joined when in range), forget a saved one (never the one in use) |
+| `sudo drivabot wifi scan` / `wifi add --ssid … --password …` / `wifi remove --name …` / `wifi move --name … --position …` | Networks in range, add one (joined when in range), forget a saved one (never the one in use), set the order it tries them in |
 | `drivabot help` / `drivabot <command> --help` | Every command and its options; `--json` on any of them for scripts |
 
 #### Maintenance

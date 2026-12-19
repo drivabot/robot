@@ -169,11 +169,25 @@ export const PtzAxisConfigSchema = z.object({ axis: PtzAxisSchema, mode: PtzMode
 export type PtzAxisConfig = z.infer<typeof PtzAxisConfigSchema>;
 
 // Lean config — only what the robot needs at runtime
+/** When the robot may move to a stronger saved Wi-Fi: each moment the owner turned on. */
+export const WifiRoamingSchema = z.object({
+  /** The failsafe held 5 s on a lost link: nobody drives anyway. */
+  linkLost: z.boolean().optional(),
+  /** Asleep, checked every 2 minutes. */
+  asleep:   z.boolean().optional(),
+  /** Another access point of the network it is on counts too (a router's other band, a mesh node). Absent: yes. */
+  sameNetwork: z.boolean().optional(),
+});
+export type WifiRoaming = z.infer<typeof WifiRoamingSchema>;
+
 export const RobotConfigSchema = z.object({
   pins:    z.array(PinConfigSchema).optional(),
   ptz:     z.array(PtzAxisConfigSchema).optional(),
   // The camera can't move pan and tilt together (Tapo): in speed, one of the two moves, the one pushed last.
   ptzOneAxis: z.boolean().optional(),
+  // Moves to a clearly stronger saved Wi-Fi when nobody drives: the link lost for 5 s, asleep, each the owner's choice.
+  // Absent, or both off: never.
+  wifiRoaming: WifiRoamingSchema.optional(),
   audio:   AudioConfigSchema.optional(),
   video:   VideoConfigSchema.optional(),
 });

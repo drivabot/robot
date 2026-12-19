@@ -13,6 +13,7 @@ import { RemoteConfigService } from './config/remote-config.service';
 import { HealthRegistry } from './health/health.registry';
 import { ControlService } from './control/control.service';
 import { RadioPowerService } from './wifi/radio-power.service';
+import { WifiRoamingService } from './wifi/wifi-roaming.service';
 import { ControlLinkService } from './rtc/control-link.service';
 import { closeControlPeers } from './rtc/control-peer';
 import { PtzService } from './ptz/ptz.service';
@@ -57,6 +58,7 @@ startRuntimeWatchdog(command, log.child('watchdog'));
 const socket       = new SocketService(localConfig, log.child('socket'));
 const pairing      = new PairingService(socket, localConfig, log.child('pairing'));
 const wifi         = new WifiService(localConfig.identity.fingerprint, log.child('wifi'));
+wifi.watchServer(socket);
 wifi.start();
 if (setupWifi && wifiManaged()) {
   const setupLog = log.child('setup');
@@ -83,8 +85,9 @@ const audio        = new AudioService(localConfig, rtsp, command, health, log.ch
 video.switched.register((source) => void audio.follow(source));
 video.flowing.register((flowing) => control.videoFlowing(flowing));
 const radioPower   = new RadioPowerService(log.child('wifi'));
+const wifiRoaming  = new WifiRoamingService(wifi, control.failsafeChanged, log.child('wifi'));
 void radioPower.stop();
-const state        = new StateService(socket, remoteConfig, [radioPower, control, video, audio], () => control.halt(), health, log.child('state'));
+const state        = new StateService(socket, remoteConfig, [radioPower, wifiRoaming, control, video, audio], () => control.halt(), health, log.child('state'));
 const update       = new UpdateService(socket, state, command, log.child('update'));
 new ActionService(socket, state, update, shutdown, log.child('action'));
 new TelemetryService(socket, controlLink, state, localConfig.mock ? null : openBattery(log.child('battery')), ptz, control, log.child('telemetry'));

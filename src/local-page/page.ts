@@ -653,7 +653,8 @@ export const LOCAL_PAGE_HTML = /* html */ `<!DOCTYPE html>
       if (!data.networks.length) wifiMessage('No network seen: type its name below.', 'muted');
       for (const net of data.networks) {
         const li = document.createElement('li'); const b = document.createElement('button'); b.type = 'button';
-        b.textContent = net.ssid + ' · ' + net.signal + '%' + (net.secured ? '' : ' · open');
+        b.textContent = net.ssid + ' · ' + net.signal + '% · ' + (net.security || 'open') + (net.unsupported ? ' · not supported' : '');
+        if (net.unsupported) { b.disabled = true; b.title = net.unsupported; }
         b.addEventListener('click', () => { $('wifi-ssid').value = net.ssid; $('wifi-password').focus(); });
         li.append(b); list.append(li);
       }

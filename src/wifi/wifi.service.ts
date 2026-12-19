@@ -14,6 +14,14 @@ const RETRY_EVERY_MS = 5 * 60_000;
 const RETRY_FOR_MS = 40_000;
 /** A page request through the hotspot this recent: someone is setting it up, the retry waits. */
 const IN_USE_MS = 2 * 60_000;
+/** A switch asked for by hand must reach the server this soon from the new network, or the robot goes back. */
+const SWITCH_CONFIRM_MS = 60_000;
+
+/** The server connection, as a switch asked for by hand checks it. */
+export interface ServerLink {
+  readonly connected: Notifier;
+  reconnectNow(why: string): void;
+}
 
 export interface WifiState {
   hotspot:    boolean;
@@ -38,6 +46,7 @@ export class WifiService {
   private lastClientAt = 0;
   private networks: nm.WifiNetwork[] = [];
   private timer: NodeJS.Timeout | null = null;
+  private server: ServerLink | null = null;
   readonly changed = new Notifier<WifiState>();
 
   constructor(fingerprint: string, private readonly log: LogService) {
@@ -67,6 +76,47 @@ export class WifiService {
   stop(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+  }
+
+  /** The running app's server connection: a switch asked for by hand goes back when it is not reached. */
+  watchServer(server: ServerLink): void {
+    this.server = server;
+  }
+
+  /**
+   * Moves to a saved network asked for by name (drivabot.com, the local page). Back to `from` when the join fails or the
+   * server is not reached from it within a minute: a network without internet (a captive portal) never strands it.
+   */
+  async switchTo(name: string, from: string | null): Promise<void> {
+    this.set({ joining: name, lastError: null });
+    this.log.info(`Switching to ${name}${from ? ` from ${from}` : ''}, as asked`);
+    const { ok, error } = await nm.join(name);
+    if (ok && await this.reachesServer()) {
+      this.log.info(`Switched to ${name}: server reached`);
+      this.set({ joining: null });
+      return;
+    }
+    const failure = ok ? `No server from ${name} within ${SWITCH_CONFIRM_MS / 1000} s` : `Could not join ${name}: ${error}`;
+    if (!from) {
+      this.log.warn(`${failure} (NetworkManager falls back on its saved networks)`);
+    } else {
+      this.log.warn(`${failure}: back to ${from}`);
+      const back = await nm.join(from);
+      if (!back.ok) this.log.error(`Could not join ${from} again: ${back.error} (NetworkManager falls back on its saved networks)`);
+      this.server?.reconnectNow(`Back on ${from}`);
+    }
+    this.set({ joining: null, lastError: failure });
+  }
+
+  /** A fresh connection to the server: the old one went with the network it left, unnoticed until its timeout. */
+  private reachesServer(): Promise<boolean> {
+    const server = this.server;
+    if (!server) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { off(); resolve(false); }, SWITCH_CONFIRM_MS);
+      const off   = server.connected.register(() => { clearTimeout(timer); off(); resolve(true); });
+      server.reconnectNow('Wi-Fi switched');
+    });
   }
 
   /** A local page request came through the hotspot. */

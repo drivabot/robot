@@ -114,7 +114,12 @@ export class SocketService {
       return;
     }
     this.stalledLogged = false;
-    this.log.warn(`No ping from the server for ${LINK_DEAD_MS / 1000} s: link dead, reconnecting`);
+    this.reconnectNow(`No ping from the server for ${LINK_DEAD_MS / 1000} s: link dead`);
+  }
+
+  /** The connection is known dead (a ping lost, the Wi-Fi switched): a new one now, not after Socket.IO's own timeout. */
+  reconnectNow(why: string) {
+    this.log.warn(`${why}, reconnecting`);
     // disconnect() says 'disconnect' at once (pins to rest, grace period), connect() starts over.
     this.socket.disconnect();
     this.socket.connect();

@@ -19,7 +19,28 @@ const PORTAL_CONF = '/etc/NetworkManager/dnsmasq-shared.d/drivabot-portal.conf';
 const POWERSAVE_CONF = '/etc/NetworkManager/conf.d/drivabot-wifi-powersave.conf';
 const POWERSAVE_OFF  = '[connection]\nwifi.powersave=2\n';
 
-export interface WifiNetwork { ssid: string; signal: number; secured: boolean }
+export interface WifiNetwork {
+  ssid:        string;
+  signal:      number;
+  secured:     boolean;
+  /** NetworkManager's label (`WPA2`, `WPA2 WPA3`, `WPA1 WPA2 802.1X`), empty for an open network. */
+  security:    string;
+  /** Why the robot cannot join it, null when it can. */
+  unsupported: string | null;
+}
+
+/**
+ * A network saved by the robot is WPA-PSK (`saveNetwork`). WPA3 (SAE, OWE) fails on the Pi's Wi-Fi chip: only the
+ * transition mode (`WPA2 WPA3`) works, through WPA2. 802.1X needs a login, not a passphrase; WEP is not WPA.
+ */
+export function unsupportedReason(security: string): string | null {
+  const modes = security.split(/\s+/).filter(Boolean);
+  if (modes.includes('802.1X')) return 'WPA Enterprise (802.1X): a login, not a password';
+  const wpa3 = modes.some((m) => m === 'WPA3' || m === 'OWE');
+  const wpa   = modes.some((m) => m === 'WPA1' || m === 'WPA2');
+  if (wpa3 && !wpa) return 'WPA3 only: the Raspberry Pi does not join it (set the router to WPA2/WPA3)';
+  return modes.includes('WEP') && !wpa ? 'WEP: too old, the robot saves WPA networks only' : null;
+}
 
 /** NetworkManager (Raspberry Pi OS Bookworm and later); never in a container, whose network is the host's business. */
 export function wifiManaged(): boolean {
@@ -81,15 +102,26 @@ export async function hotspotActive(): Promise<boolean> {
   return (await activeConnections()).some(([name]) => name === HOTSPOT_CONNECTION);
 }
 
+/** One access point (a router's 2.4 and 5 GHz radios, a mesh's nodes: one SSID, several BSSIDs). */
+export interface AccessPoint extends WifiNetwork { bssid: string }
+
+/** Every access point in range after a fresh scan, strongest first. */
+export async function scanAccessPoints(): Promise<AccessPoint[]> {
+  const { out } = await nmcli(['-t', '-f', 'BSSID,SSID,SIGNAL,SECURITY', 'device', 'wifi', 'list', '--rescan', 'yes'], 30_000);
+  return out.split('\n').map(fields)
+    .filter(([bssid, ssid]) => bssid && ssid)
+    .map(([bssid, ssid, signal, security]) => {
+      const label = security && security !== '--' ? security : '';
+      return { bssid: bssid!, ssid: ssid!, signal: Number(signal) || 0, secured: Boolean(label), security: label, unsupported: unsupportedReason(label) };
+    })
+    .sort((a, b) => b.signal - a.signal);
+}
+
+/** The networks in range, each by its strongest access point. */
 export async function scan(): Promise<WifiNetwork[]> {
-  const { out } = await nmcli(['-t', '-f', 'SSID,SIGNAL,SECURITY', 'device', 'wifi', 'list', '--rescan', 'yes'], 30_000);
   const best = new Map<string, WifiNetwork>();
-  for (const [ssid, signal, security] of out.split('\n').map(fields)) {
-    if (!ssid) continue;
-    const network = { ssid, signal: Number(signal) || 0, secured: Boolean(security && security !== '--') };
-    if ((best.get(ssid)?.signal ?? -1) < network.signal) best.set(ssid, network);
-  }
-  return [...best.values()].sort((a, b) => b.signal - a.signal);
+  for (const { bssid: _bssid, ...network } of await scanAccessPoints()) if (!best.has(network.ssid)) best.set(network.ssid, network);
+  return [...best.values()];
 }
 
 /** Open on purpose: a documented password protects nothing; the setup window and the ops it allows do (local page). */
@@ -124,19 +156,52 @@ export async function saveNetwork(ssid: string, password: string | undefined): P
   if (!add.ok) throw new Error(add.err.trim());
 }
 
-/** The Wi-Fi it is connected to (not the hotspot), from the last scan's cache: no radio scan for this. */
-export async function connectedWifi(): Promise<{ ssid: string; signal: number } | null> {
-  const { out } = await nmcli(['-t', '-f', 'ACTIVE,SSID,SIGNAL', 'device', 'wifi', 'list', '--rescan', 'no']);
-  const [, ssid, signal] = out.split('\n').map(fields).find(([active, ssid]) => active === 'yes' && ssid) ?? [];
-  return ssid && !(await hotspotActive()) ? { ssid, signal: Number(signal) || 0 } : null;
+/** The strongest signal of each SSID NetworkManager last saw (its own periodic scans): no radio scan for this. */
+export async function cachedSignals(): Promise<Map<string, number>> {
+  const { out } = await nmcli(['-t', '-f', 'SSID,SIGNAL', 'device', 'wifi', 'list', '--rescan', 'no']);
+  const best = new Map<string, number>();
+  for (const [ssid, signal] of out.split('\n').map(fields)) {
+    if (ssid && (best.get(ssid) ?? -1) < (Number(signal) || 0)) best.set(ssid, Number(signal) || 0);
+  }
+  return best;
 }
 
-/** The Wi-Fi connections NetworkManager keeps (the hotspot aside), by name: Raspberry Pi Imager's is `preconfigured`. */
-export async function savedNetworks(): Promise<{ name: string; active: boolean }[]> {
-  const { out } = await nmcli(['-t', '-f', 'NAME,TYPE,ACTIVE', 'connection', 'show']);
-  return out.split('\n').filter(Boolean).map(fields)
-    .filter(([name, type]) => name !== HOTSPOT_CONNECTION && type === '802-11-wireless')
-    .map(([name, , active]) => ({ name: name!, active: active === 'yes' }));
+/** The Wi-Fi it is connected to (not the hotspot), from the last scan's cache: no radio scan for this. */
+export async function connectedWifi(): Promise<{ ssid: string; signal: number; bssid: string } | null> {
+  const { out } = await nmcli(['-t', '-f', 'ACTIVE,SSID,SIGNAL,BSSID', 'device', 'wifi', 'list', '--rescan', 'no']);
+  const [, ssid, signal, bssid] = out.split('\n').map(fields).find(([active, ssid]) => active === 'yes' && ssid) ?? [];
+  return ssid && !(await hotspotActive()) ? { ssid, signal: Number(signal) || 0, bssid: bssid ?? '' } : null;
+}
+
+/** `name`: the connection, what the ops take; `ssid`: the network it joins, what a person knows it by. */
+export interface SavedNetwork { name: string; ssid: string; active: boolean; priority: number }
+
+/**
+ * The Wi-Fi connections NetworkManager keeps (the hotspot aside). A name may differ from its SSID: Raspberry Pi Imager's
+ * is `preconfigured`. The one it picks first at boot or after a drop first (highest `autoconnect-priority`).
+ */
+export async function savedNetworks(): Promise<SavedNetwork[]> {
+  const { out } = await nmcli(['-t', '-f', 'NAME,TYPE,ACTIVE,AUTOCONNECT-PRIORITY', 'connection', 'show']);
+  const saved = out.split('\n').filter(Boolean).map(fields)
+    .filter(([name, type]) => name !== HOTSPOT_CONNECTION && type === '802-11-wireless');
+  const networks = await Promise.all(saved.map(async ([name, , active, priority]) => {
+    const { ok, out: ssid } = await nmcli(['-g', '802-11-wireless.ssid', 'connection', 'show', name!]);
+    return { name: name!, ssid: (ok && fields(ssid.trim())[0]) || name!, active: active === 'yes', priority: Number(priority) || 0 };
+  }));
+  return networks.sort((a, b) => b.priority - a.priority);
+}
+
+/** Only for NetworkManager's own choice (boot, a drop): the connection in use stays up. */
+export async function setPriority(name: string, priority: number): Promise<void> {
+  const { ok, err } = await nmcli(['connection', 'modify', name, 'connection.autoconnect-priority', String(priority)]);
+  if (!ok) throw new Error(err.trim());
+}
+
+/** The saved Wi-Fi connections by the SSID they join, the one tried first for an SSID saved twice. */
+export async function savedSsids(): Promise<Map<string, string>> {
+  const bySsid = new Map<string, string>();
+  for (const { name, ssid } of await savedNetworks()) if (!bySsid.has(ssid)) bySsid.set(ssid, name);
+  return bySsid;
 }
 
 export async function forgetNetwork(name: string): Promise<void> {
@@ -144,7 +209,17 @@ export async function forgetNetwork(name: string): Promise<void> {
   if (!ok) throw new Error(err.trim());
 }
 
-export async function join(ssid: string): Promise<{ ok: boolean; error: string }> {
-  const { ok, err } = await nmcli(['--wait', '45', 'connection', 'up', ssid], 60_000);
-  return { ok, error: err.trim() };
+/**
+ * `bssid`: that access point of the network. `up … ap <bssid>` is only a hint the Pi's chip ignores (tried: it stayed on
+ * the other band), so the profile is locked to it for this activation, then unlocked: the active connection keeps it,
+ * NetworkManager's next own choice (boot, a drop) is free again.
+ */
+export async function join(name: string, bssid?: string): Promise<{ ok: boolean; error: string }> {
+  if (bssid) await nmcli(['connection', 'modify', name, '802-11-wireless.bssid', bssid]);
+  try {
+    const { ok, err } = await nmcli(['--wait', '45', 'connection', 'up', name], 60_000);
+    return { ok, error: err.trim() };
+  } finally {
+    if (bssid) await nmcli(['connection', 'modify', name, '802-11-wireless.bssid', '']);
+  }
 }
