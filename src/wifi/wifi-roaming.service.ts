@@ -21,14 +21,15 @@ const COOLDOWN_MS = 5 * 60_000;
 /**
  * The server config's `wifiRoaming`: moves to a clearly stronger saved Wi-Fi, only when the move cuts nobody off. A scan
  * delays the controls (one radio) and a switch drops the link for seconds, so both wait for a failsafe held on a lost
- * link, or for the robot asleep. NetworkManager's priorities only choose at boot or after a drop; an explicit `up` beats
+ * link (`linkLost`), or for the robot asleep (`asleep`), each turned on by the owner. NetworkManager's priorities only choose at boot or after a drop; an explicit `up` beats
  * them and it never moves back on its own. Never with the setup hotspot up.
  */
 export class WifiRoamingService implements Component {
   readonly name = 'wifi-roaming';
 
   /** From the config fetched on each wake, kept while asleep: off until the first wake after boot. */
-  private enabled      = false;
+  private onLinkLost   = false;
+  private whenAsleep   = false;
   private awake        = false;
   private checking     = false;
   private lastSwitchAt = -Infinity;
@@ -42,7 +43,8 @@ export class WifiRoamingService implements Component {
   }
 
   async start(config: RuntimeConfig): Promise<void> {
-    this.enabled = config.config.wifiRoaming ?? false;
+    this.onLinkLost = config.config.wifiRoaming?.linkLost ?? false;
+    this.whenAsleep = config.config.wifiRoaming?.asleep ?? false;
     this.awake   = true;
     this.clearTimers();
   }
@@ -50,13 +52,13 @@ export class WifiRoamingService implements Component {
   async stop(): Promise<void> {
     this.awake = false;
     this.clearTimers();
-    if (!this.enabled || !nm.wifiManaged()) return;
+    if (!this.whenAsleep || !nm.wifiManaged()) return;
     this.asleepTimer = setInterval(() => void this.check('Asleep'), ASLEEP_CHECK_EVERY_MS);
     this.asleepTimer.unref();
   }
 
   private onFailsafe(reason: FailsafeReason | null) {
-    if (reason !== 'link' || !this.awake || !this.enabled) { this.clearLinkTimer(); return; }
+    if (reason !== 'link' || !this.awake || !this.onLinkLost) { this.clearLinkTimer(); return; }
     if (this.linkTimer) return;
     this.linkTimer = setTimeout(() => { this.linkTimer = null; void this.check('Link lost'); }, LINK_LOST_FOR_MS);
   }
