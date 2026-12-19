@@ -154,8 +154,9 @@ robot's settings.
 
 ## Development
 
-The Pi to deploy to goes in this repo's `scripts/.env` (`PI_USER`, `PI_HOST`, `PI_DIR`); once, here:
-`pnpm setup:ssh-key` installs a dedicated SSH key on it (asks its password once). Then, from the `workspace` repo:
+The Pi to deploy to goes in this repo's `scripts/.env` (`PI_USER`, `PI_HOST`, `PI_DIR`). The scripts use your own SSH key
+(`~/.ssh` or an agent) once it is in the Pi's `authorized_keys`, or a dedicated key that `pnpm setup:ssh-key` installs
+(asks its password once). Then, from the `workspace` repo:
 
 | Command | |
 |---|---|

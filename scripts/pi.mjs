@@ -30,7 +30,8 @@ function run(cmd, args, { input, silent, capture } = {}) {
   });
 }
 
-const sshFlags = ['-i', KEY_PATH, '-o', 'StrictHostKeyChecking=no'];
+// The dedicated key (`pnpm setup:ssh-key`) when there is one, else your own key or agent. Never a password prompt.
+const sshFlags = [...(existsSync(KEY_PATH) ? ['-i', KEY_PATH] : []), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no'];
 
 // remoteCmd is forwarded as-is to the Pi's own shell — no local shell involved, so no local
 // quoting concerns (only the remote/Pi-side bash quoting rules apply, same as the old scripts).
@@ -67,7 +68,6 @@ export function remote(path) {
 }
 
 export async function isPiOnline() {
-  if (!existsSync(KEY_PATH)) return false;
   try {
     await ssh('true', { connectTimeout: 3, silent: true });
     return true;
