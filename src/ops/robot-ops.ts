@@ -14,7 +14,7 @@ import { readCommands, writeCommand } from '../video/commands-file';
 import { clearMarker } from '../maintenance/maintenance-files';
 import { runningMaintenance } from '../maintenance/maintenance.service';
 import { runningWifi } from '../wifi/wifi.service';
-import { connectedWifi, forgetNetwork, hotspotActive, savedNetworks, saveNetwork, scan, setPriority, wifiManaged } from '../wifi/nmcli';
+import { cachedSignals, connectedWifi, forgetNetwork, hotspotActive, savedNetworks, saveNetwork, scan, setPriority, wifiManaged } from '../wifi/nmcli';
 import { probeCamera } from '../camera/camera-probe';
 import { discoverCameras } from '../camera/ws-discovery';
 import { videoDevices } from '../video/video-devices';
@@ -184,8 +184,11 @@ function cameraState(file: ReturnType<typeof mergeConfigFiles>) {
 /** null: the system's Wi-Fi is not the robot's (no NetworkManager, a container). */
 async function wifiState() {
   if (!wifiManaged()) return null;
-  const [connected, saved] = await Promise.all([connectedWifi(), savedNetworks()]);
-  return { connected: connected && { ssid: connected.ssid, signal: connected.signal }, saved };
+  const [connected, saved, signals] = await Promise.all([connectedWifi(), savedNetworks(), cachedSignals()]);
+  return {
+    connected: connected && { ssid: connected.ssid, signal: connected.signal },
+    saved:     saved.map((n) => ({ ...n, signal: signals.get(n.ssid) ?? null })),
+  };
 }
 
 function maskPassword(url: string): string {

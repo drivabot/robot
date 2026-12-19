@@ -156,6 +156,16 @@ export async function saveNetwork(ssid: string, password: string | undefined): P
   if (!add.ok) throw new Error(add.err.trim());
 }
 
+/** The strongest signal of each SSID NetworkManager last saw (its own periodic scans): no radio scan for this. */
+export async function cachedSignals(): Promise<Map<string, number>> {
+  const { out } = await nmcli(['-t', '-f', 'SSID,SIGNAL', 'device', 'wifi', 'list', '--rescan', 'no']);
+  const best = new Map<string, number>();
+  for (const [ssid, signal] of out.split('\n').map(fields)) {
+    if (ssid && (best.get(ssid) ?? -1) < (Number(signal) || 0)) best.set(ssid, Number(signal) || 0);
+  }
+  return best;
+}
+
 /** The Wi-Fi it is connected to (not the hotspot), from the last scan's cache: no radio scan for this. */
 export async function connectedWifi(): Promise<{ ssid: string; signal: number; bssid: string } | null> {
   const { out } = await nmcli(['-t', '-f', 'ACTIVE,SSID,SIGNAL,BSSID', 'device', 'wifi', 'list', '--rescan', 'no']);

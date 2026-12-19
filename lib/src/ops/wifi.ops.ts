@@ -8,6 +8,7 @@ export const SavedWifiSchema = z.array(z.object({
   ssid:     z.string().describe('The network it joins'),
   active:   z.boolean(),
   priority: z.number(),
+  signal:   z.number().nullable().optional().describe('From NetworkManager\'s last scan, null when not seen: not in range (robot.wifi.list only)'),
 }));
 
 /** null: the system's Wi-Fi is not the robot's (no NetworkManager, a container). */
