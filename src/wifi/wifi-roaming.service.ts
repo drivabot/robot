@@ -76,6 +76,8 @@ export class WifiRoamingService implements Component {
       const current = await nm.connectedWifi();
       if (!current || current.signal >= WEAK_SIGNAL) return;
       const saved   = await nm.savedSsids();
+      // Its own network only, and another access point of it not wanted: nothing to scan for.
+      if (!this.sameNetwork && [...saved.keys()].every((ssid) => ssid === current.ssid)) return;
       const started = monotonicMs();
       const found   = await nm.scanAccessPoints();
       // How long the radio was busy: the link it serves waits meanwhile.
