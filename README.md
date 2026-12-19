@@ -66,7 +66,8 @@ one is refused.
 With several Wi-Fi networks saved, **Switch Wi-Fi automatically** (the robot's Network tab on drivabot.com, both off
 by default) moves it to a saved network at least 20 points stronger when its own is below 40 %: only while nobody can
 drive (a scan and a switch cut the link for seconds), at the moments turned on, **when the link is lost** (for 5 s)
-and **while asleep** (every 2 minutes), 5 minutes at least between two moves. The same tab shows the network it is on, and **Connect** moves it to another saved one at once:
+and **while asleep** (every 2 minutes), 5 minutes at least between two moves. Another access point of the same network
+counts too (the router's other band, a mesh node): the Pi's Wi-Fi chip may hold on to a weak one. The same tab shows the network it is on, and **Connect** moves it to another saved one at once:
 back to the one it left when it does not reach drivabot.com from the new one within a minute. Its arrows set the order
 the robot tries its saved networks in at boot or after a drop (NetworkManager's priorities), the connection in use kept.
 

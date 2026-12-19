@@ -22,7 +22,8 @@ const COOLDOWN_MS = 5 * 60_000;
  * The server config's `wifiRoaming`: moves to a clearly stronger saved Wi-Fi, only when the move cuts nobody off. A scan
  * delays the controls (one radio) and a switch drops the link for seconds, so both wait for a failsafe held on a lost
  * link (`linkLost`), or for the robot asleep (`asleep`), each turned on by the owner. NetworkManager's priorities only choose at boot or after a drop; an explicit `up` beats
- * them and it never moves back on its own. Never with the setup hotspot up.
+ * them and it never moves back on its own. Never with the setup hotspot up. Another access point of the same network
+ * counts (a router's other band, a mesh node): the Wi-Fi chip's own roaming may keep a weak one.
  */
 export class WifiRoamingService implements Component {
   readonly name = 'wifi-roaming';
@@ -73,23 +74,24 @@ export class WifiRoamingService implements Component {
       if (!current || current.signal >= WEAK_SIGNAL) return;
       const saved   = await nm.savedSsids();
       const started = monotonicMs();
-      const found   = await nm.scan();
+      const found   = await nm.scanAccessPoints();
       // How long the radio was busy: the link it serves waits meanwhile.
       const scanned = `scan ${((monotonicMs() - started) / 1000).toFixed(1)} s`;
       // Strongest first
-      const better = found.find((n) => n.ssid !== current.ssid && saved.has(n.ssid) && !n.unsupported && n.signal >= current.signal + BETTER_BY);
+      const better = found.find((n) => n.bssid !== current.bssid && saved.has(n.ssid) && !n.unsupported && n.signal >= current.signal + BETTER_BY);
       if (!better) {
-        const note = `${current.ssid} weak (${current.signal} %), no saved network clearly stronger`;
+        const note = `${current.ssid} weak (${current.signal} %), no saved network or access point clearly stronger`;
         if (note !== this.lastNote) this.log.info(`${why}: ${note} (${scanned})`);
         this.lastNote = note;
         return;
       }
       this.lastNote     = '';
       this.lastSwitchAt = monotonicMs();
-      this.log.info(`${why}: leaving ${current.ssid} (${current.signal} %) for ${better.ssid} (${better.signal} %) (${scanned})`);
-      const { ok, error } = await nm.join(saved.get(better.ssid)!);
-      if (ok) this.log.info(`Joined ${better.ssid}`);
-      else this.log.warn(`Could not join ${better.ssid}: ${error} (NetworkManager falls back on its saved networks)`);
+      const target = better.ssid === current.ssid ? `another access point of ${better.ssid} (${better.bssid}, ${better.signal} %)` : `${better.ssid} (${better.signal} %)`;
+      this.log.info(`${why}: leaving ${current.ssid} (${current.bssid}, ${current.signal} %) for ${target} (${scanned})`);
+      const { ok, error } = await nm.join(saved.get(better.ssid)!, better.bssid);
+      if (ok) this.log.info(`Joined ${target}`);
+      else this.log.warn(`Could not join ${target}: ${error} (NetworkManager falls back on its saved networks)`);
     } catch (e) {
       this.log.warn(`Wi-Fi roaming check failed: ${(e as Error).message}`);
     } finally {

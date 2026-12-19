@@ -102,16 +102,26 @@ export async function hotspotActive(): Promise<boolean> {
   return (await activeConnections()).some(([name]) => name === HOTSPOT_CONNECTION);
 }
 
+/** One access point (a router's 2.4 and 5 GHz radios, a mesh's nodes: one SSID, several BSSIDs). */
+export interface AccessPoint extends WifiNetwork { bssid: string }
+
+/** Every access point in range after a fresh scan, strongest first. */
+export async function scanAccessPoints(): Promise<AccessPoint[]> {
+  const { out } = await nmcli(['-t', '-f', 'BSSID,SSID,SIGNAL,SECURITY', 'device', 'wifi', 'list', '--rescan', 'yes'], 30_000);
+  return out.split('\n').map(fields)
+    .filter(([bssid, ssid]) => bssid && ssid)
+    .map(([bssid, ssid, signal, security]) => {
+      const label = security && security !== '--' ? security : '';
+      return { bssid: bssid!, ssid: ssid!, signal: Number(signal) || 0, secured: Boolean(label), security: label, unsupported: unsupportedReason(label) };
+    })
+    .sort((a, b) => b.signal - a.signal);
+}
+
+/** The networks in range, each by its strongest access point. */
 export async function scan(): Promise<WifiNetwork[]> {
-  const { out } = await nmcli(['-t', '-f', 'SSID,SIGNAL,SECURITY', 'device', 'wifi', 'list', '--rescan', 'yes'], 30_000);
   const best = new Map<string, WifiNetwork>();
-  for (const [ssid, signal, security] of out.split('\n').map(fields)) {
-    if (!ssid) continue;
-    const label   = security && security !== '--' ? security : '';
-    const network = { ssid, signal: Number(signal) || 0, secured: Boolean(label), security: label, unsupported: unsupportedReason(label) };
-    if ((best.get(ssid)?.signal ?? -1) < network.signal) best.set(ssid, network);
-  }
-  return [...best.values()].sort((a, b) => b.signal - a.signal);
+  for (const { bssid: _bssid, ...network } of await scanAccessPoints()) if (!best.has(network.ssid)) best.set(network.ssid, network);
+  return [...best.values()];
 }
 
 /** Open on purpose: a documented password protects nothing; the setup window and the ops it allows do (local page). */
@@ -147,10 +157,10 @@ export async function saveNetwork(ssid: string, password: string | undefined): P
 }
 
 /** The Wi-Fi it is connected to (not the hotspot), from the last scan's cache: no radio scan for this. */
-export async function connectedWifi(): Promise<{ ssid: string; signal: number } | null> {
-  const { out } = await nmcli(['-t', '-f', 'ACTIVE,SSID,SIGNAL', 'device', 'wifi', 'list', '--rescan', 'no']);
-  const [, ssid, signal] = out.split('\n').map(fields).find(([active, ssid]) => active === 'yes' && ssid) ?? [];
-  return ssid && !(await hotspotActive()) ? { ssid, signal: Number(signal) || 0 } : null;
+export async function connectedWifi(): Promise<{ ssid: string; signal: number; bssid: string } | null> {
+  const { out } = await nmcli(['-t', '-f', 'ACTIVE,SSID,SIGNAL,BSSID', 'device', 'wifi', 'list', '--rescan', 'no']);
+  const [, ssid, signal, bssid] = out.split('\n').map(fields).find(([active, ssid]) => active === 'yes' && ssid) ?? [];
+  return ssid && !(await hotspotActive()) ? { ssid, signal: Number(signal) || 0, bssid: bssid ?? '' } : null;
 }
 
 /** `name`: the connection, what the ops take; `ssid`: the network it joins, what a person knows it by. */
@@ -189,7 +199,8 @@ export async function forgetNetwork(name: string): Promise<void> {
   if (!ok) throw new Error(err.trim());
 }
 
-export async function join(ssid: string): Promise<{ ok: boolean; error: string }> {
-  const { ok, err } = await nmcli(['--wait', '45', 'connection', 'up', ssid], 60_000);
+/** `bssid`: that access point of the network, for this activation only (NetworkManager keeps no lock on it). */
+export async function join(name: string, bssid?: string): Promise<{ ok: boolean; error: string }> {
+  const { ok, err } = await nmcli(['--wait', '45', 'connection', 'up', name, ...(bssid ? ['ap', bssid] : [])], 60_000);
   return { ok, error: err.trim() };
 }

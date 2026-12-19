@@ -185,7 +185,7 @@ function cameraState(file: ReturnType<typeof mergeConfigFiles>) {
 async function wifiState() {
   if (!wifiManaged()) return null;
   const [connected, saved] = await Promise.all([connectedWifi(), savedNetworks()]);
-  return { connected, saved };
+  return { connected: connected && { ssid: connected.ssid, signal: connected.signal }, saved };
 }
 
 function maskPassword(url: string): string {
