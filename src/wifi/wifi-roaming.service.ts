@@ -23,7 +23,8 @@ const COOLDOWN_MS = 5 * 60_000;
  * delays the controls (one radio) and a switch drops the link for seconds, so both wait for a failsafe held on a lost
  * link (`linkLost`), or for the robot asleep (`asleep`), each turned on by the owner. NetworkManager's priorities only choose at boot or after a drop; an explicit `up` beats
  * them and it never moves back on its own. Never with the setup hotspot up. Another access point of the same network
- * counts (a router's other band, a mesh node): the Wi-Fi chip's own roaming may keep a weak one.
+ * counts unless `sameNetwork` is off (a router's other band, a mesh node): Raspberry Pi OS turns the chip's own roaming
+ * off (brcmfmac `roamoff=1`), so it would keep a weak one.
  */
 export class WifiRoamingService implements Component {
   readonly name = 'wifi-roaming';
@@ -31,6 +32,7 @@ export class WifiRoamingService implements Component {
   /** From the config fetched on each wake, kept while asleep: off until the first wake after boot. */
   private onLinkLost   = false;
   private whenAsleep   = false;
+  private sameNetwork  = true;
   private awake        = false;
   private checking     = false;
   private lastSwitchAt = -Infinity;
@@ -46,6 +48,7 @@ export class WifiRoamingService implements Component {
   async start(config: RuntimeConfig): Promise<void> {
     this.onLinkLost = config.config.wifiRoaming?.linkLost ?? false;
     this.whenAsleep = config.config.wifiRoaming?.asleep ?? false;
+    this.sameNetwork = config.config.wifiRoaming?.sameNetwork ?? true;
     this.awake   = true;
     this.clearTimers();
   }
@@ -78,7 +81,8 @@ export class WifiRoamingService implements Component {
       // How long the radio was busy: the link it serves waits meanwhile.
       const scanned = `scan ${((monotonicMs() - started) / 1000).toFixed(1)} s`;
       // Strongest first
-      const better = found.find((n) => n.bssid !== current.bssid && saved.has(n.ssid) && !n.unsupported && n.signal >= current.signal + BETTER_BY);
+      const better = found.find((n) => n.bssid !== current.bssid && (this.sameNetwork || n.ssid !== current.ssid)
+        && saved.has(n.ssid) && !n.unsupported && n.signal >= current.signal + BETTER_BY);
       if (!better) {
         const note = `${current.ssid} weak (${current.signal} %), no saved network or access point clearly stronger`;
         if (note !== this.lastNote) this.log.info(`${why}: ${note} (${scanned})`);

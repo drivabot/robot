@@ -175,6 +175,8 @@ export const WifiRoamingSchema = z.object({
   linkLost: z.boolean().optional(),
   /** Asleep, checked every 2 minutes. */
   asleep:   z.boolean().optional(),
+  /** Another access point of the network it is on counts too (a router's other band, a mesh node). Absent: yes. */
+  sameNetwork: z.boolean().optional(),
 });
 export type WifiRoaming = z.infer<typeof WifiRoamingSchema>;
 

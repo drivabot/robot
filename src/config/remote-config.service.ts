@@ -33,7 +33,7 @@ function describeAudio(audio: RobotConfigInit['config']['audio']): string {
 }
 
 /** ` wifi-roaming(link-lost,asleep)`, nothing when off. */
-function describeRoaming(roaming: { linkLost?: boolean; asleep?: boolean } | undefined): string {
-  const when = [roaming?.linkLost && 'link-lost', roaming?.asleep && 'asleep'].filter(Boolean);
+function describeRoaming(roaming: { linkLost?: boolean; asleep?: boolean; sameNetwork?: boolean } | undefined): string {
+  const when = [roaming?.linkLost && 'link-lost', roaming?.asleep && 'asleep', roaming?.sameNetwork === false && 'other-networks-only'].filter(Boolean);
   return when.length ? ` wifi-roaming(${when.join(',')})` : '';
 }
