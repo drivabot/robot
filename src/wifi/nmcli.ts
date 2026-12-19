@@ -199,8 +199,17 @@ export async function forgetNetwork(name: string): Promise<void> {
   if (!ok) throw new Error(err.trim());
 }
 
-/** `bssid`: that access point of the network, for this activation only (NetworkManager keeps no lock on it). */
+/**
+ * `bssid`: that access point of the network. `up … ap <bssid>` is only a hint the Pi's chip ignores (tried: it stayed on
+ * the other band), so the profile is locked to it for this activation, then unlocked: the active connection keeps it,
+ * NetworkManager's next own choice (boot, a drop) is free again.
+ */
 export async function join(name: string, bssid?: string): Promise<{ ok: boolean; error: string }> {
-  const { ok, err } = await nmcli(['--wait', '45', 'connection', 'up', name, ...(bssid ? ['ap', bssid] : [])], 60_000);
-  return { ok, error: err.trim() };
+  if (bssid) await nmcli(['connection', 'modify', name, '802-11-wireless.bssid', bssid]);
+  try {
+    const { ok, err } = await nmcli(['--wait', '45', 'connection', 'up', name], 60_000);
+    return { ok, error: err.trim() };
+  } finally {
+    if (bssid) await nmcli(['connection', 'modify', name, '802-11-wireless.bssid', '']);
+  }
 }
