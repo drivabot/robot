@@ -12,7 +12,8 @@
 		"start": "bash scripts/run.sh",
 		"dev:remote": "node scripts/remote-dev.mjs",
 		"setup:ssh-key": "node scripts/setup-ssh-key.mjs",
-		"build:release": "pnpm --filter @drivabot/robot-lib build && node scripts/build-release.mjs"
+		"build:release": "pnpm --filter @drivabot/robot-lib build && node scripts/build-release.mjs",
+		"dev:lib": "pnpm -C lib dev"
 	},
 	"dependencies": {
 		"@drivabot/robot-lib": "workspace:*",
@@ -33,5 +34,12 @@
 		"tsc-watch": "^7.2.0",
 		"typescript": "^6.0.3"
 	},
-	"packageManager": "pnpm@10.33.2"
+	"packageManager": "pnpm@10.33.2",
+	"localDev": {
+		"services": {
+			"lib": {
+				"run": "pnpm dev:lib"
+			}
+		}
+	}
 }
