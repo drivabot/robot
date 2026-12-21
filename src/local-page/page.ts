@@ -10,7 +10,7 @@ export const LOCAL_PAGE_HTML = /* html */ `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>DrivaBot robot</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM12 3v6M9 14v2M15 14v2' fill='none' stroke='%2300C2FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2300C2FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 10h7a6 6 0 0 1 0 12H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM8 10V6M5.11 2.05A4.5 4.5 0 0 1 10.89 2.05M11 14.5v2.5M15.5 14.5v2.5'/%3E%3Ccircle cx='8' cy='5.5' r='1.5' fill='%2300C2FF' stroke='none'/%3E%3C/svg%3E">
 <style>
   :root {
     --text: #E2E8F0; --text-body: rgba(255,255,255,.75); --text-subtle: rgba(255,255,255,.55); --text-soft: rgba(255,255,255,.40);
@@ -25,7 +25,8 @@ export const LOCAL_PAGE_HTML = /* html */ `<!DOCTYPE html>
   a { color: var(--cyan); }
   header.bar { position: sticky; top: 0; z-index: 1; background: var(--bg-shell); border-bottom: 1px solid var(--border-dim); }
   header.bar > div { max-width: 640px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 10px; }
-  .brand { font-weight: 700; letter-spacing: .3px; } .brand b { color: var(--cyan); }
+  /* The wordmark (workspace/branding/logo.ts, wordmarkSvg): the logo for the D, "rivabot" drawn with its stroke. */
+  .brand { height: 22px; width: 75.5px; display: block; overflow: visible; flex-shrink: 0; }
   .host { margin-left: auto; min-width: 0; color: var(--text-soft); font: 12px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   main { max-width: 640px; margin: 0 auto; padding: 16px 16px 48px; display: flex; flex-direction: column; gap: 12px; }
 
@@ -115,7 +116,7 @@ export const LOCAL_PAGE_HTML = /* html */ `<!DOCTYPE html>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <symbol id="i-robot" viewBox="0 0 24 24"><path d="M6 6h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM12 2v4M9 12v2M15 12v2"/></symbol>
+    <symbol id="i-robot" viewBox="0 0 24 24"><path d="M6 10h7a6 6 0 0 1 0 12H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM8 10V6M5.11 2.05A4.5 4.5 0 0 1 10.89 2.05M11 14.5v2.5M15.5 14.5v2.5"/><circle cx="8" cy="5.5" r="1.5" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0-18 0M12 9h.01M11 12h1v4h1"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M9 15l6-6M11 6l.46-.54a5 5 0 0 1 7.07 7.07L18 13M13 18l-.4.54a5.07 5.07 0 0 1-7.12 0a4.97 4.97 0 0 1 0-7.07L6 11"/></symbol>
     <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 18h.01M9.17 15.17a4 4 0 0 1 5.66 0M6.34 12.34a8 8 0 0 1 11.32 0M3.51 9.51a12 12 0 0 1 16.98 0"/></symbol>
@@ -132,7 +133,7 @@ export const LOCAL_PAGE_HTML = /* html */ `<!DOCTYPE html>
 </svg>
 
 <header class="bar"><div>
-  <span class="brand">Driva<b>Bot</b></span>
+  <svg class="brand" role="img" aria-label="DrivaBot" viewBox="2.8 0 79.4 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><g stroke="#00C2FF"><path d="M6 10h7a6 6 0 0 1 0 12H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path d="M8 10V6"/><circle cx="8" cy="5.5" r="1.5" fill="#00C2FF" stroke="none"/><path d="M5.11 2.05A4.5 4.5 0 0 1 10.89 2.05"/><path d="M11 14.5v2.5"/><path d="M15.5 14.5v2.5"/></g><g stroke="#00C2FF"><path d="M22.5 22V14"/><path d="M22.5 18a4 4 0 0 1 4-4h0.5"/></g><g stroke="#00C2FF"><path d="M30 14v8"/><circle cx="30" cy="10.5" r="1.5" fill="#00C2FF" stroke="none"/></g><g stroke="#00C2FF"><path d="M33.5 14l3.5 8 3.5-8"/></g><g stroke="#00C2FF"><path d="M43.2 18a4 4 0 1 0 8 0a4 4 0 1 0-8 0"/><path d="M51.2 14v8"/></g><g stroke="currentColor"><path d="M55.1 10v12"/><path d="M55.1 10h3a3 3 0 0 1 0 6H55.1"/><path d="M55.1 16h3.5a3 3 0 0 1 0 6H55.1"/></g><g stroke="currentColor"><path d="M65.1 18a4 4 0 1 0 8 0a4 4 0 1 0-8 0"/></g><g stroke="currentColor"><path d="M77.5 11v8a3 3 0 0 0 3 3h0.5"/><path d="M76 14h4.5"/></g></svg>
   <span class="host" id="host"></span>
   <button type="button" class="icon-btn" data-open-maintenance title="Maintenance" aria-label="Maintenance"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-tool"/></svg></button>
 </div></header>
